@@ -1,20 +1,24 @@
 import 'package:flutter/material.dart';
 
 class AppColors {
-  static const Color background = Colors.white;
-  static const Color primary = Color(0xFF800020); // Merah Marun untuk tombol dan aksen
-  static const Color textPrimary = Color(0xFF1A1A1A);
-  static const Color textSecondary = Color(0xFF757575);
-  static const Color textSubtitle = Color(0xFF9E9E9E);
-  static const Color inputBackground = Colors.white;
-  static const Color border = Color(0xFFF0F0F0);
-  static const Color toggleBackground = Color(0xFFF5F5F5);
+  static const Color background = Color(0xFFF8FAFC);
+  static const Color surface = Color(0xFFFFFFFF);
+  static const Color primary = Color(0xFFE11D48);
+  static const Color technical = Color(0xFF0284C7);
+  static const Color success = Color(0xFF10B981);
+  static const Color textPrimary = Color(0xFF1E293B);
+  static const Color textSecondary = Color(0xFF64748B);
+  static const Color border = Color(0xFFE2E8F0);
+  static const Color inputBackground = surface;
+  static const Color toggleBackground = Color(0xFFF1F5F9);
 
-  static const Color primaryMaroon = Color(0xFF800020); // Sesuai dengan desain tombol dan aksen
-  static const Color textDark = Color(0xFF1E1E1E);
-  static const Color textMuted = Color(0xFF8E8E93);
-  static const Color borderLight = Color(0xFFE5E5EA);
-  static const Color segmentBackground = Color(0xFFF2F2F7);
-  static const Color cardBackground = Colors.white;
-  static const Color textBadge = Color(0xFF636366);
+  // Compatibility aliases for existing screens during incremental migration.
+  static const Color primaryMaroon = primary;
+  static const Color textDark = textPrimary;
+  static const Color textMuted = textSecondary;
+  static const Color textSubtitle = textSecondary;
+  static const Color borderLight = border;
+  static const Color segmentBackground = toggleBackground;
+  static const Color cardBackground = surface;
+  static const Color textBadge = textSecondary;
 }

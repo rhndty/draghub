@@ -1,23 +1,22 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+
 import '../models/kas_model.dart';
 
 /// Layanan Finansial & Kas Komunitas (Milik Dika / Bendahara)
 /// Bertanggung jawab atas:
 /// 1. Verifikasi Pembayaran Manual & Atomic Transaction (Terbitkan Nomor Balap + Update Kuota + Catat Kas)
 /// 2. Penolakan Bukti Transfer dengan alasan wajib
-/// 3. Integrasi Pembayaran Midtrans Sandbox (Otomatis tercatat ke Buku Kas)
+/// 3. Pembayaran pendaftaran selalu diverifikasi dari bukti transfer manual.
 /// 4. Pencatatan Mutasi Arus Kas (Uang Masuk / Keluar)
 /// 5. Rekapitulasi Saldo Transparan bagi Panitia
 class KasService {
   final FirebaseFirestore _firestore;
   final FirebaseAuth _auth;
 
-  KasService({
-    FirebaseFirestore? firestore,
-    FirebaseAuth? auth,
-  })  : _firestore = firestore ?? FirebaseFirestore.instance,
-        _auth = auth ?? FirebaseAuth.instance;
+  KasService({FirebaseFirestore? firestore, FirebaseAuth? auth})
+    : _firestore = firestore ?? FirebaseFirestore.instance,
+      _auth = auth ?? FirebaseAuth.instance;
 
   CollectionReference<Map<String, dynamic>> get _kasCollection =>
       _firestore.collection('kas_transactions');
@@ -51,7 +50,7 @@ class KasService {
       'super_admin',
       'verifikator',
       'race_director',
-      'race_control'
+      'race_control',
     ].contains(role);
   }
 
@@ -69,59 +68,86 @@ class KasService {
       throw Exception('Bendahara harus login terlebih dahulu.');
     }
 
-    // Ambil data profil bendahara
-    final userDoc = await _usersCollection.doc(currentUser.uid).get();
-    final bendaharaName = userDoc.data()?['fullName'] ?? 'Dika Bendahara';
-
     final regRef = _regCollection.doc(registrationId);
     final eventRef = _eventsCollection.doc(eventId);
-    final kasRef = _kasCollection.doc();
+    final userRef = _usersCollection.doc(currentUser.uid);
+    // Satu pendaftaran hanya boleh menghasilkan satu transaksi pemasukan.
+    // ID deterministik mencegah duplikasi jika UI melakukan retry/re-submit.
+    final kasRef = _kasCollection.doc('payment_$registrationId');
 
     return await _firestore.runTransaction<int>((transaction) async {
       // 1. Baca data event
       final eventSnapshot = await transaction.get(eventRef);
+      final regSnapshot = await transaction.get(regRef);
+      final userSnapshot = await transaction.get(userRef);
+      final kasSnapshot = await transaction.get(kasRef);
       if (!eventSnapshot.exists) {
         throw Exception('Data event tidak ditemukan.');
+      }
+      if (!regSnapshot.exists) {
+        throw Exception('Data pendaftaran tidak ditemukan.');
+      }
+      if (kasSnapshot.exists) {
+        throw Exception(
+          'Transaksi kas untuk pendaftaran ini sudah tercatat. Saldo tidak diubah lagi.',
+        );
+      }
+      if (!userSnapshot.exists ||
+          (userSnapshot.data()?['role'] ?? '').toString().toLowerCase() !=
+              'bendahara') {
+        throw Exception(
+          'Verifikasi pembayaran hanya dapat dilakukan Bendahara.',
+        );
       }
       final eventData = eventSnapshot.data()!;
       final eventStatus = (eventData['status'] ?? '').toString().toUpperCase();
       final quota = (eventData['quota'] as num?)?.toInt() ?? 0;
-      final registeredCount = (eventData['registeredCount'] as num?)?.toInt() ?? 0;
+      final registeredCount =
+          (eventData['registeredCount'] as num?)?.toInt() ?? 0;
       final eventTitle = eventData['title'] ?? 'Event Balap';
-      final registrationFee = (eventData['registrationFee'] as num?)?.toInt() ?? 0;
+      final registrationFee =
+          (eventData['registrationFee'] as num?)?.toInt() ?? 0;
 
-      // Validasi status event (PUBLISHED, UPCOMING, atau DRAFT saat testing)
-      final allowedStatuses = ['PUBLISHED', 'UPCOMING', 'DRAFT', 'ONGOING'];
-      if (!allowedStatuses.contains(eventStatus) && eventStatus.isNotEmpty) {
+      if (eventStatus != 'PUBLISHED') {
         throw Exception(
-          'Pembayaran hanya dapat diverifikasi saat event aktif (Status saat ini: $eventStatus).',
+          'Pembayaran hanya dapat diverifikasi saat event PUBLISHED. Status saat ini: $eventStatus.',
         );
       }
 
       // Validasi kuota peserta
-      final effectiveQuota = quota <= 0 ? 50 : quota;
-      if (registeredCount >= effectiveQuota) {
+      if (quota <= 0 || registeredCount >= quota) {
         throw Exception(
-          'Kuota event sudah penuh ($registeredCount/$effectiveQuota). Pembayaran tidak dapat diverifikasi.',
+          'Kuota event sudah penuh atau belum ditetapkan ($registeredCount/$quota). Pembayaran tidak dapat diverifikasi.',
         );
       }
 
-      // 2. Baca data pendaftaran
-      final regSnapshot = await transaction.get(regRef);
-      if (!regSnapshot.exists) {
-        throw Exception('Data pendaftaran tidak ditemukan.');
-      }
       final regData = regSnapshot.data()!;
       final currentPaymentStatus = regData['paymentStatus'] ?? 'PENDING';
       final riderName = regData['riderName'] ?? 'Pembalap';
+      if (regData['eventId'] != eventId) {
+        throw Exception('Pendaftaran bukan bagian dari event ini.');
+      }
+      final proofUrl = Uri.tryParse(
+        (regData['paymentProofUrl'] ?? '').toString(),
+      );
+      if (proofUrl == null ||
+          proofUrl.scheme != 'https' ||
+          !_isAllowedStorageHost(proofUrl.host)) {
+        throw Exception(
+          'Bukti transfer storage tidak valid atau belum diunggah.',
+        );
+      }
 
-      if (currentPaymentStatus == 'PAID') {
-        throw Exception('Pendaftaran ini sudah berstatus LUNAS (PAID).');
+      if (currentPaymentStatus != 'PENDING') {
+        throw Exception(
+          'Hanya bukti pembayaran berstatus PENDING yang dapat diverifikasi.',
+        );
       }
 
       // 3. Terbitkan nomor balap berurutan
       final int newStartNumber = registeredCount + 1;
-      final String formattedStartNumber = '#${newStartNumber.toString().padLeft(3, '0')}';
+      final String formattedStartNumber =
+          '#${newStartNumber.toString().padLeft(3, '0')}';
 
       // 4. Update data pendaftaran
       transaction.update(regRef, {
@@ -133,9 +159,7 @@ class KasService {
       });
 
       // 5. Update kuota terpakai pada event
-      transaction.update(eventRef, {
-        'registeredCount': newStartNumber,
-      });
+      transaction.update(eventRef, {'registeredCount': newStartNumber});
 
       // 6. Catat otomatis ke buku kas komunitas (kas_transactions)
       transaction.set(kasRef, {
@@ -145,7 +169,7 @@ class KasService {
         'type': 'MASUK',
         'amount': registrationFee,
         'recordedBy': currentUser.uid,
-        'recordedByName': bendaharaName,
+        'recordedByName': userSnapshot.data()?['fullName'] ?? 'Bendahara',
         'transactionDate': FieldValue.serverTimestamp(),
         'paymentMethod': 'MANUAL_TRANSFER',
         'registrationId': registrationId,
@@ -157,6 +181,12 @@ class KasService {
     });
   }
 
+  static bool _isAllowedStorageHost(String host) {
+    final normalized = host.toLowerCase();
+    return normalized.endsWith('supabase.co') ||
+        normalized.endsWith('cloudinary.com');
+  }
+
   /// --------------------------------------------------------------------------
   /// 2. TOLAK BUKTI BAYAR MANUAL
   /// Sesuai PRD v1.4: Wajib menyertakan alasan penolakan tertulis
@@ -164,6 +194,7 @@ class KasService {
   Future<void> rejectPaymentManual({
     required String registrationId,
     required String rejectionReason,
+    String? eventId,
   }) async {
     final currentUser = _auth.currentUser;
     if (currentUser == null) {
@@ -175,103 +206,42 @@ class KasService {
     }
 
     final regRef = _regCollection.doc(registrationId);
-    final doc = await regRef.get();
-    if (!doc.exists) {
-      throw Exception('Data pendaftaran tidak ditemukan.');
-    }
-
-    await regRef.update({
-      'paymentStatus': 'REJECTED',
-      'paymentRejectionReason': rejectionReason.trim(),
-      'verifiedBy': currentUser.uid,
-      'verifiedAt': FieldValue.serverTimestamp(),
-    });
-  }
-
-  /// --------------------------------------------------------------------------
-  /// 3. PROSES PEMBAYARAN MIDTRANS SANDBOX (OTOMATIS TERCATAT KE KAS)
-  /// Dipanggil ketika simulasi pembayaran Midtrans Sandbox berhasil
-  /// --------------------------------------------------------------------------
-  Future<int> processMidtransPaymentSuccess({
-    required String registrationId,
-    required String eventId,
-    required String orderId,
-    required String paymentChannel, // e.g. 'QRIS', 'BCA_VA', 'MANDIRI_BILL'
-    required int amount,
-  }) async {
-    final regRef = _regCollection.doc(registrationId);
-    final eventRef = _eventsCollection.doc(eventId);
-    final kasRef = _kasCollection.doc();
-
-    return await _firestore.runTransaction<int>((transaction) async {
-      final eventSnapshot = await transaction.get(eventRef);
-      if (!eventSnapshot.exists) {
-        throw Exception('Data event tidak ditemukan.');
-      }
-      final eventData = eventSnapshot.data()!;
-      final eventStatus = (eventData['status'] ?? '').toString().toUpperCase();
-      final quota = (eventData['quota'] as num?)?.toInt() ?? 0;
-      final registeredCount = (eventData['registeredCount'] as num?)?.toInt() ?? 0;
-      final eventTitle = eventData['title'] ?? 'Event Balap';
-
-      // Validasi status event
-      final allowedStatuses = ['PUBLISHED', 'UPCOMING', 'DRAFT', 'ONGOING'];
-      if (!allowedStatuses.contains(eventStatus) && eventStatus.isNotEmpty) {
-        throw Exception(
-          'Pembayaran hanya dapat dilakukan saat event aktif (Status saat ini: $eventStatus).',
-        );
-      }
-
-      final effectiveQuota = quota <= 0 ? 50 : quota;
-      if (registeredCount >= effectiveQuota) {
-        throw Exception('Kuota event sudah penuh ($registeredCount/$effectiveQuota).');
-      }
-
+    await _firestore.runTransaction((transaction) async {
       final regSnapshot = await transaction.get(regRef);
       if (!regSnapshot.exists) {
         throw Exception('Data pendaftaran tidak ditemukan.');
       }
-      final regData = regSnapshot.data()!;
-      if (regData['paymentStatus'] == 'PAID') {
-        throw Exception('Pendaftaran ini sudah berstatus PAID sebelumnya.');
+      final data = regSnapshot.data()!;
+      final resolvedEventId = eventId ?? data['eventId']?.toString();
+      if (resolvedEventId == null ||
+          resolvedEventId.isEmpty ||
+          data['eventId'] != resolvedEventId) {
+        throw Exception('ID event tidak sesuai dengan pendaftaran.');
       }
-      final riderName = regData['riderName'] ?? 'Pembalap';
-
-      final int newStartNumber = registeredCount + 1;
-      final String formattedStartNumber = '#${newStartNumber.toString().padLeft(3, '0')}';
-
-      // Update registrasi
+      final eventRef = _eventsCollection.doc(resolvedEventId);
+      final userRef = _usersCollection.doc(currentUser.uid);
+      final eventSnapshot = await transaction.get(eventRef);
+      final userSnapshot = await transaction.get(userRef);
+      if (!userSnapshot.exists ||
+          (userSnapshot.data()?['role'] ?? '').toString().toLowerCase() !=
+              'bendahara') {
+        throw Exception(
+          'Penolakan pembayaran hanya dapat dilakukan Bendahara.',
+        );
+      }
+      if (!eventSnapshot.exists ||
+          eventSnapshot.data()?['status'] != 'PUBLISHED') {
+        throw Exception('Bukti hanya dapat ditolak saat event PUBLISHED.');
+      }
+      if (data['paymentStatus'] != 'PENDING') {
+        throw Exception('Hanya pendaftaran PENDING yang dapat ditolak.');
+      }
       transaction.update(regRef, {
-        'paymentStatus': 'PAID',
-        'assignedStartNumber': newStartNumber,
-        'verifiedBy': 'MIDTRANS_SANDBOX',
+        'paymentStatus': 'REJECTED',
+        'paymentRejectionReason': rejectionReason.trim(),
+        'verifiedBy': currentUser.uid,
         'verifiedAt': FieldValue.serverTimestamp(),
-        'paymentProofUrl': 'MIDTRANS_ORDER_$orderId',
-        'paymentRejectionReason': null,
       });
-
-      // Update kuota event
-      transaction.update(eventRef, {
-        'registeredCount': newStartNumber,
-      });
-
-      // Catat otomatis ke kas_transactions
-      transaction.set(kasRef, {
-        'transactionId': kasRef.id,
-        'title': 'Pendaftaran $eventTitle - $riderName ($formattedStartNumber)',
-        'category': 'PENDAFTARAN_EVENT',
-        'type': 'MASUK',
-        'amount': amount,
-        'recordedBy': 'MIDTRANS_SANDBOX',
-        'recordedByName': 'Midtrans Sandbox Gateway',
-        'transactionDate': FieldValue.serverTimestamp(),
-        'paymentMethod': 'MIDTRANS_SANDBOX ($paymentChannel)',
-        'registrationId': registrationId,
-        'eventId': eventId,
-        'notes': 'Order ID: $orderId via $paymentChannel Sandbox',
-      });
-
-      return newStartNumber;
     });
   }
 
@@ -289,6 +259,13 @@ class KasService {
     final currentUser = _auth.currentUser;
     if (currentUser == null) {
       throw Exception('Bendahara harus login terlebih dahulu.');
+    }
+
+    if (category == 'PENDAFTARAN_EVENT') {
+      throw StateError(
+        'Kas pendaftaran event dibuat otomatis saat pembayaran diverifikasi. '
+        'Gunakan kategori lain untuk transaksi manual.',
+      );
     }
 
     final userDoc = await _usersCollection.doc(currentUser.uid).get();
@@ -336,7 +313,9 @@ class KasService {
     String? type,
   }) {
     return _kasCollection.snapshots().map((snapshot) {
-      final list = snapshot.docs.map((doc) => KasModel.fromFirestore(doc)).toList();
+      final list = snapshot.docs
+          .map((doc) => KasModel.fromFirestore(doc))
+          .toList();
 
       // Urutkan dari yang paling baru ke terlama
       list.sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
@@ -396,13 +375,77 @@ class KasService {
     return _regCollection
         .where('paymentStatus', isEqualTo: paymentStatus)
         .snapshots()
-        .map((snapshot) {
-      return snapshot.docs.map((doc) {
-        final data = doc.data();
-        data['registrationId'] = doc.id;
-        return data;
-      }).toList();
-    });
+        .asyncMap((snapshot) async {
+          final registrations = snapshot.docs.map((doc) {
+            final data = doc.data();
+            data['registrationId'] = doc.id;
+            return data;
+          }).toList();
+
+          // registrationFee lives on the event document, not on each
+          // event_registration. Enrich the verification queue so the
+          // treasurer never sees an incorrect Rp0 fallback.
+          final eventIds = registrations
+              .map((registration) => registration['eventId']?.toString())
+              .whereType<String>()
+              .where((eventId) => eventId.isNotEmpty)
+              .toSet();
+
+          final eventSnapshots = await Future.wait(
+            eventIds.map((eventId) => _eventsCollection.doc(eventId).get()),
+          );
+          final eventDataById = <String, Map<String, dynamic>>{};
+          for (final eventSnapshot in eventSnapshots) {
+            final data = eventSnapshot.data();
+            if (eventSnapshot.exists && data != null) {
+              eventDataById[eventSnapshot.id] = data;
+            }
+          }
+
+          final userIds = registrations
+              .map((item) => item['userId']?.toString())
+              .whereType<String>()
+              .where((id) => id.isNotEmpty)
+              .toSet();
+          final userSnapshots = await Future.wait(
+            userIds.map((userId) => _usersCollection.doc(userId).get()),
+          );
+          final fullNameByUserId = <String, String>{};
+          for (final userSnapshot in userSnapshots) {
+            final fullName = userSnapshot
+                .data()?['fullName']
+                ?.toString()
+                .trim();
+            if (userSnapshot.exists &&
+                fullName != null &&
+                fullName.isNotEmpty) {
+              fullNameByUserId[userSnapshot.id] = fullName;
+            }
+          }
+
+          return registrations.map((registration) {
+            final eventId = registration['eventId']?.toString() ?? '';
+            final eventData = eventDataById[eventId];
+            final storedName = registration['riderName']?.toString().trim();
+            final userId = registration['userId']?.toString() ?? '';
+            final profileName = fullNameByUserId[userId];
+            final memberName =
+                storedName == null ||
+                    storedName.isEmpty ||
+                    storedName.toLowerCase() == 'pembalap'
+                ? profileName ?? storedName ?? 'Anggota'
+                : storedName;
+            return <String, dynamic>{
+              ...registration,
+              'memberName': memberName,
+              'eventTitle': eventData?['title'] ?? 'Event tidak ditemukan',
+              'eventLocation': eventData?['location'] ?? '-',
+              'eventStatus': eventData?['status'] ?? 'UNKNOWN',
+              'registrationFee': (eventData?['registrationFee'] as num?)
+                  ?.toInt(),
+            };
+          }).toList();
+        });
   }
 
   /// Stream seluruh pendaftaran untuk tab pembayaran

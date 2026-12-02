@@ -1,0 +1,39 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "draghub-c0ecb",
+          "appId": "1:452455832033:android:07030f6d094f5aff0bdaa0",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "draghub-c0ecb",
+          "configurations": {
+            "android": "1:452455832033:android:07030f6d094f5aff0bdaa0",
+            "ios": "1:452455832033:ios:7f0f859d08065aed0bdaa0",
+            "macos": "1:452455832033:ios:7f0f859d08065aed0bdaa0",
+            "web": "1:452455832033:web:938025459c84a2010bdaa0",
+            "windows": "1:452455832033:web:9cda2a7efc2c4c5c0bdaa0"
+          }
+        }
+      }
+    }
+  },
+  "emulators": {
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 18080,
+      "rules": "firestore.rules"
+    },
+    "auth": {
+      "port": 19099
+    },
+    "ui": {
+      "enabled": true,
+      "port": 14000
+    }
+  }
+}

@@ -8,10 +8,10 @@ class KasModel {
   final String category; // 'PENDAFTARAN_EVENT' | 'IURAN_ANGGOTA' | 'SEWA_SIRKUIT' | 'OPERASIONAL'
   final String type; // 'MASUK' | 'KELUAR'
   final int amount; // Nominal Rupiah
-  final String recordedBy; // UID Bendahara atau 'MIDTRANS_SANDBOX'
+  final String recordedBy; // UID Bendahara
   final String recordedByName; // Nama pencatat, misal 'Dika Bendahara'
   final DateTime transactionDate;
-  final String? paymentMethod; // 'MIDTRANS_SANDBOX' | 'MANUAL_TRANSFER' | 'CASH'
+  final String? paymentMethod; // 'MANUAL_TRANSFER' | 'CASH'
   final String? registrationId;
   final String? eventId;
   final String? notes;

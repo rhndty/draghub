@@ -5,7 +5,8 @@ import 'package:http/http.dart' as http;
 
 enum CloudinaryFolder {
   eventPosters('draghub/event-posters'),
-  paymentProofs('draghub/payment-proofs');
+  paymentProofs('draghub/payment-proofs'),
+  profilePhotos('draghub/profile-photos');
 
   const CloudinaryFolder(this.path);
 
