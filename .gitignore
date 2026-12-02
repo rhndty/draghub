@@ -59,3 +59,5 @@ test/firestore-debug.log
 
 # Local OpenCode session/workspace metadata
 /.o​pencode/
+
+.opencode/
