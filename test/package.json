@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "jest": "^30.0.0"
+  },
+  "scripts": {
+    "test:rules": "firebase emulators:exec --config ../firebase.json --project draghub-rules-test --only firestore,auth \"npx jest firestore.rules.test.js --runInBand\""
+  }
+}

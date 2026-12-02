@@ -1,8 +1,6 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-
-    // --- HELPER FUNCTIONS ---
     function isSignedIn() {
       return request.auth != null;
     }
@@ -23,9 +21,12 @@ service cloud.firestore {
       return hasRole(['bendahara', 'ketua', 'wakil', 'sekretaris', 'super_admin']);
     }
 
-    // 1. KOLEKSI USERS
+    function isManager() {
+      return hasRole(['ketua', 'wakil', 'super_admin']);
+    }
+
     match /users/{uid} {
-      allow read: if isSignedIn();
+      allow read: if isOwner(uid) || isPanitia();
       allow create: if isOwner(uid)
                     && request.resource.data.uid == uid
                     && request.resource.data.role == 'anggota';
@@ -34,7 +35,6 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 2. KOLEKSI MOTORCYCLES
     match /motorcycles/{bikeId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn()
@@ -43,78 +43,97 @@ service cloud.firestore {
                             && resource.data.userId == request.auth.uid;
     }
 
-    // 3. KOLEKSI EVENTS (Aman dari manipulasi rider)
     match /events/{eventId} {
       allow read: if isSignedIn();
-      // Sekretaris, Ketua, dan Wakil diizinkan membuat draft event baru
-      allow create: if isPanitia() || hasRole(['sekretaris', 'ketua', 'wakil']);
-      // Panitia bisa update status; Pembalap hanya boleh menaikkan counter saat pelunasan
-      allow update: if isPanitia()
-                    || (isSignedIn() 
-                        && resource.data.status == 'PUBLISHED'
-                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['registeredCount'])
-                        && request.resource.data.registeredCount == resource.data.registeredCount + 1);
-      allow delete: if hasRole(['ketua', 'wakil']);
+      allow create: if hasRole(['sekretaris', 'ketua', 'wakil', 'super_admin']);
+      allow update: if
+        (hasRole(['sekretaris'])
+          && resource.data.status == 'DRAFT'
+          && request.resource.data.status == 'DRAFT')
+        || (isManager()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'approvedBy', 'podium', 'completedAt',
+            'attendanceClosedAt', 'podiumCalculatedAt', 'updatedAt'
+          ]))
+        || (hasRole(['bendahara'])
+          && resource.data.status == 'PUBLISHED'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['registeredCount'])
+          && request.resource.data.registeredCount == resource.data.registeredCount + 1)
+        || (hasRole(['sekretaris'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attendanceClosedAt']))
+        || (isSignedIn()
+          && resource.data.status == 'PUBLISHED'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['registeredCount'])
+          && request.resource.data.registeredCount == resource.data.registeredCount + 1);
+      allow delete: if isManager();
     }
-    
 
-    // 4. KOLEKSI EVENT_REGISTRATIONS
     match /event_registrations/{registrationId} {
       allow read: if isSignedIn();
-
-      // Rider mendaftar event (atau Panitia mendaftarkan on-behalf)
       allow create: if isSignedIn()
-                    && (
-                      (request.resource.data.userId == request.auth.uid
-                        && request.resource.data.paymentStatus == 'PENDING'
-                        && request.resource.data.assignedStartNumber == null
-                        && request.resource.data.attendanceStatus == 'PENDING'
-                        && request.resource.data.scrutineeringStatus == 'PENDING')
-                      || isPanitia()
-                    );
+                    && ((request.resource.data.userId == request.auth.uid
+                      && request.resource.data.paymentStatus == 'PENDING'
+                      && request.resource.data.assignedStartNumber == null
+                      && request.resource.data.attendanceStatus == 'PENDING'
+                      && request.resource.data.scrutineeringStatus == 'PENDING')
+                      || isPanitia());
 
-      // Update RBAC PRD v1.4
       allow update: if
-        // A. Rider upload ulang bukti bayar jika ditolak
-        (isSignedIn()
-          && resource.data.userId == request.auth.uid
+        (isOwner(resource.data.userId)
           && resource.data.paymentStatus == 'REJECTED'
           && request.resource.data.paymentStatus == 'PENDING'
-          && request.resource.data.assignedStartNumber == null)
-        // B. Pelunasan otomatis Midtrans oleh rider pemilik pendaftaran
+          && request.resource.data.assignedStartNumber == null
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'paymentProofUrl', 'paymentStatus', 'paymentRejectionReason', 'registeredAt'
+          ]))
         || (isOwner(resource.data.userId)
           && resource.data.paymentStatus == 'PENDING'
-          && request.resource.data.paymentStatus == 'PAID')
-        // C. Bendahara memverifikasi atau menolak transfer manual
-        || hasRole(['bendahara'])
-        // D. Sekretaris verifikasi kehadiran & meja scrut fisik
+          && request.resource.data.paymentStatus == 'PAID'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'paymentStatus'
+          ]))
+        || (hasRole(['bendahara'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'paymentStatus', 'paymentRejectionReason', 'verifiedBy',
+            'verifiedAt', 'assignedStartNumber'
+          ]))
         || (hasRole(['sekretaris'])
-          && resource.data.scrutineeringStatus != 'DISQUALIFIED')
-        // E. Ketua & Wakil (Akses penuh & scrut ulang)
-        || hasRole(['ketua', 'wakil']);
-
+          && resource.data.scrutineeringStatus != 'DISQUALIFIED'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'attendanceStatus', 'attendanceCheckedBy', 'attendanceCheckedAt',
+            'scrutineeringStatus', 'measuredPistonMm', 'disqualificationReason',
+            'scrutineeredBy', 'scrutineeredAt', 'scrutineeringHistory'
+          ]))
+        || (hasRole(['ketua', 'wakil'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'scrutineeringStatus', 'measuredPistonMm', 'disqualificationReason',
+            'scrutineeredBy', 'scrutineeredAt', 'scrutineeringHistory'
+          ]));
       allow delete: if false;
     }
 
-    // 5. KOLEKSI RACE_RESULTS (Telemetri Waktu Balap)
     match /race_results/{resultId} {
       allow read: if isSignedIn();
       allow create, update: if hasRole(['wakil', 'ketua']);
       allow delete: if false;
     }
 
-    // 6. KOLEKSI KAS_TRANSACTIONS
     match /kas_transactions/{transactionId} {
       allow read: if isPanitia();
-      // Bendahara manual atau sistem otomatis saat rider melunasi pendaftaran.
-      // CATATAN: aplikasi menulis type 'MASUK' (bukan 'IN'), jadi aturan harus
-      // memakai 'MASUK' agar pencatatan kas Midtrans tidak kena permission-denied.
       allow create: if hasRole(['bendahara'])
-                    || (isSignedIn()
-                        && request.resource.data.type == 'MASUK'
-                        && request.resource.data.category == 'PENDAFTARAN_EVENT'
-                        && request.resource.data.recordedBy == 'MIDTRANS_SANDBOX');
+                    && (
+                      request.resource.data.category != 'PENDAFTARAN_EVENT'
+                      || (request.resource.data.category == 'PENDAFTARAN_EVENT'
+                          && request.resource.data.registrationId != null
+                          && transactionId == 'payment_' + request.resource.data.registrationId)
+                    );
       allow update: if hasRole(['bendahara']);
+      allow delete: if hasRole(['bendahara', 'ketua', 'wakil']);
+    }
+
+    match /community_settings/{documentId} {
+      allow read: if isSignedIn();
+      allow create, update: if hasRole(['bendahara']);
       allow delete: if hasRole(['bendahara', 'ketua', 'wakil']);
     }
   }

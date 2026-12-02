@@ -12,8 +12,9 @@ enum UserRole {
   final String value;
 
   static UserRole fromValue(String value) {
+    final normalized = value.trim().toLowerCase();
     return UserRole.values.firstWhere(
-      (role) => role.value == value,
+      (role) => role.value == normalized,
       orElse: () => throw FormatException('Unknown user role: $value'),
     );
   }
@@ -48,13 +49,13 @@ class UserModel {
   }
 
   Map<String, dynamic> toFirestore() => {
-        'uid': uid,
-        'email': email,
-        'fullName': fullName,
-        'phoneNumber': phoneNumber,
-        'role': role.value,
-        'createdAt': FieldValue.serverTimestamp(),
-      };
+    'uid': uid,
+    'email': email,
+    'fullName': fullName,
+    'phoneNumber': phoneNumber,
+    'role': role.value,
+    'createdAt': FieldValue.serverTimestamp(),
+  };
 
   static String _requiredString(Map<String, dynamic> map, String field) {
     final value = map[field];

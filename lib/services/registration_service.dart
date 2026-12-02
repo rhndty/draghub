@@ -38,6 +38,12 @@ class RegistrationService {
       throw Exception('Rider harus login terlebih dahulu.');
     }
 
+    if (!_isStorageHttpsUrl(paymentProofUrl)) {
+      throw Exception(
+        'Bukti pembayaran harus berupa URL HTTPS storage yang valid.',
+      );
+    }
+
     // 1. Validasi Status Event & Ketersediaan Kuota (PRD 4.4)
     if (event.status != 'PUBLISHED') {
       throw Exception(
@@ -70,14 +76,26 @@ class RegistrationService {
     if (existingDoc.exists) {
       final existingData = existingDoc.data();
       final status = existingData?['paymentStatus'];
-      if (status != 'REJECTED') {
-        throw Exception('Anda sudah terdaftar pada kejuaraan ini.');
-      }
+      throw Exception(
+        status == 'REJECTED'
+            ? 'Pendaftaran ditolak. Gunakan fitur unggah ulang bukti pembayaran.'
+            : 'Anda sudah terdaftar pada kejuaraan ini.',
+      );
     }
 
-    final finalRiderName = riderName.trim().isEmpty
-        ? (currentUser.displayName ?? 'Pembalap')
-        : riderName.trim();
+    var finalRiderName = riderName.trim();
+    if (finalRiderName.isEmpty || finalRiderName.toLowerCase() == 'pembalap') {
+      final profile = await _firestore
+          .collection('users')
+          .doc(currentUser.uid)
+          .get();
+      final profileName = profile.data()?['fullName']?.toString().trim();
+      finalRiderName = profileName == null || profileName.isEmpty
+          ? (currentUser.displayName?.trim().isNotEmpty == true
+                ? currentUser.displayName!.trim()
+                : 'Anggota')
+          : profileName;
+    }
 
     // 4. Inisialisasi Data Pendaftaran Sesuai ERD v1.4
     final registration = EventRegistrationModel(
@@ -130,6 +148,11 @@ class RegistrationService {
       );
     }
 
+    final newProof = newPaymentProofUrl.trim();
+    if (!_isStorageHttpsUrl(newProof)) {
+      throw Exception('Bukti pembayaran baru harus berupa URL HTTPS storage.');
+    }
+
     // Pastikan event masih PUBLISHED (belum ONGOING)
     final eventDoc = await _eventsCollection.doc(data['eventId']).get();
     if (eventDoc.exists && eventDoc.data()?['status'] != 'PUBLISHED') {
@@ -139,7 +162,7 @@ class RegistrationService {
     }
 
     await docRef.update({
-      'paymentProofUrl': newPaymentProofUrl.trim(),
+      'paymentProofUrl': newProof,
       'paymentStatus': PaymentStatus.pending.value,
       'paymentRejectionReason': null,
       'registeredAt': Timestamp.now(),
@@ -161,9 +184,12 @@ class RegistrationService {
       final list = <EventRegistrationModel>[];
       for (final doc in snapshot.docs) {
         try {
-          list.add(
-            EventRegistrationModel.fromMap(doc.data(), documentId: doc.id),
-          );
+          final data = doc.data();
+          final name = (data['riderName'] ?? '').toString().trim();
+          if (name.isEmpty || name.toLowerCase() == 'pembalap') {
+            data['riderName'] = _auth.currentUser?.displayName ?? 'Anggota';
+          }
+          list.add(EventRegistrationModel.fromMap(data, documentId: doc.id));
         } catch (_) {}
       }
 
@@ -189,5 +215,13 @@ class RegistrationService {
         return null;
       }
     });
+  }
+
+  static bool _isStorageHttpsUrl(String value) {
+    final uri = Uri.tryParse(value.trim());
+    return uri != null &&
+        uri.scheme == 'https' &&
+        (uri.host.toLowerCase().endsWith('supabase.co') ||
+            uri.host.toLowerCase().endsWith('cloudinary.com'));
   }
 }

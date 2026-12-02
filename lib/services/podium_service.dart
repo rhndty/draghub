@@ -28,14 +28,7 @@ class PodiumService {
   /// 2. Jika sama, reactionTime terkecil.
   ///
   /// BREAKOUT, JUMP_START, dan DNF otomatis tidak ikut.
-  ///
-  /// Normalnya dipanggil saat event masih `ONGOING` (sebelum "Akhiri Event").
-  /// Set `allowCompleted: true` hanya untuk menghitung ulang snapshot podium
-  /// pada event yang sudah `COMPLETED` (mis. perbaikan data lama).
-  Future<List<Map<String, dynamic>>> calculatePodium(
-    String eventId, {
-    bool allowCompleted = false,
-  }) async {
+  Future<List<Map<String, dynamic>>> calculatePodium(String eventId) async {
     final eventSnapshot = await _eventsCollection.doc(eventId).get();
 
     if (!eventSnapshot.exists) {
@@ -43,10 +36,7 @@ class PodiumService {
     }
 
     final eventData = eventSnapshot.data()!;
-    final status = eventData['status']?.toString().toUpperCase();
-    final canCalculate =
-        status == 'ONGOING' || (allowCompleted && status == 'COMPLETED');
-    if (!canCalculate) {
+    if ((eventData['status'] ?? '').toString().toUpperCase() != 'ONGOING') {
       throw StateError(
         'Podium hanya dapat dihitung saat event berstatus ONGOING.',
       );
@@ -59,7 +49,16 @@ class PodiumService {
     final results = <RaceResultModel>[];
     for (final doc in resultSnapshot.docs) {
       final result = RaceResultModel.fromFirestore(doc);
-      if (result.isEligibleForPodium) {
+      final registration = await _registrationsCollection
+          .doc(result.registrationId)
+          .get();
+      final registrationData = registration.data();
+      final isRaceEligible =
+          registration.exists &&
+          registrationData?['paymentStatus'] == 'PAID' &&
+          registrationData?['attendanceStatus'] == 'PRESENT' &&
+          registrationData?['scrutineeringStatus'] == 'PASSED';
+      if (result.isEligibleForPodium && isRaceEligible) {
         results.add(result);
       }
     }
@@ -106,13 +105,9 @@ class PodiumService {
   /// Method ini tidak mengubah status event. Setelah method ini selesai,
   /// caller dapat meneruskan snapshot ke EventStatusService.completeEvent().
   Future<List<Map<String, dynamic>>> calculateAndSavePodium(
-    String eventId, {
-    bool allowCompleted = false,
-  }) async {
-    final podium = await calculatePodium(
-      eventId,
-      allowCompleted: allowCompleted,
-    );
+    String eventId,
+  ) async {
+    final podium = await calculatePodium(eventId);
 
     await _eventsCollection.doc(eventId).update({
       'podium': podium,
@@ -126,6 +121,7 @@ class PodiumService {
   Stream<List<Map<String, dynamic>>> getPodiumStream(String eventId) {
     return _eventsCollection.doc(eventId).snapshots().map((snapshot) {
       final data = snapshot.data();
+      if (data?['status'] != 'COMPLETED') return <Map<String, dynamic>>[];
       final podium = data?['podium'];
 
       if (podium is! List) return <Map<String, dynamic>>[];
@@ -135,5 +131,33 @@ class PodiumService {
           .map((entry) => Map<String, dynamic>.from(entry))
           .toList();
     });
+  }
+
+  Stream<List<Map<String, dynamic>>> getExcludedResultsStream(String eventId) {
+    return _resultsCollection
+        .where('eventId', isEqualTo: eventId)
+        .snapshots()
+        .asyncMap((snapshot) async {
+          final excluded = <Map<String, dynamic>>[];
+          for (final document in snapshot.docs) {
+            final data = document.data();
+            final status = data['status']?.toString();
+            if (status != 'BREAKOUT' &&
+                status != 'JUMP_START' &&
+                status != 'DNF') {
+              continue;
+            }
+            final registration = await _registrationsCollection
+                .doc(data['registrationId']?.toString())
+                .get();
+            excluded.add({
+              'status': status,
+              'riderName': registration.data()?['riderName'] ?? 'Pembalap',
+              'startNumber': registration.data()?['assignedStartNumber'] ?? '-',
+              'totalTime': (data['totalTime'] as num?)?.toDouble() ?? 0,
+            });
+          }
+          return excluded;
+        });
   }
 }

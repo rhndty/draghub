@@ -16,9 +16,7 @@ enum RaceResultStatus {
 
     return RaceResultStatus.values.firstWhere(
       (status) => status.value == normalizedValue,
-      orElse: () => throw FormatException(
-        'Unknown race result status: $value',
-      ),
+      orElse: () => throw FormatException('Unknown race result status: $value'),
     );
   }
 }
@@ -115,15 +113,10 @@ class RaceResultModel {
     final data = doc.data();
 
     if (data is! Map<String, dynamic>) {
-      throw const FormatException(
-        'Invalid race result document data.',
-      );
+      throw const FormatException('Invalid race result document data.');
     }
 
-    return RaceResultModel.fromMap(
-      data,
-      documentId: doc.id,
-    );
+    return RaceResultModel.fromMap(data, documentId: doc.id);
   }
 
   /// Membuat model dari Map.
@@ -142,41 +135,31 @@ class RaceResultModel {
     final lane = _requiredInt(map, 'lane');
 
     if (lane != 1 && lane != 2) {
-      throw const FormatException(
-        'Lane must be either 1 or 2.',
-      );
+      throw const FormatException('Lane must be either 1 or 2.');
     }
 
-    final reactionTime = _requiredNumber(
-      map,
-      'reactionTime',
-    ).toDouble();
+    final reactionTime = _requiredNumber(map, 'reactionTime').toDouble();
 
-    final elapsedTime = _requiredNumber(
-      map,
-      'elapsedTime',
-    ).toDouble();
+    final elapsedTime = _requiredNumber(map, 'elapsedTime').toDouble();
 
-    final totalTime = _requiredNumber(
-      map,
-      'totalTime',
-    ).toDouble();
+    final totalTime = _requiredNumber(map, 'totalTime').toDouble();
 
     if (reactionTime < 0) {
-      throw const FormatException(
-        'Reaction time cannot be negative.',
-      );
+      throw const FormatException('Reaction time cannot be negative.');
     }
 
     if (elapsedTime < 0) {
-      throw const FormatException(
-        'Elapsed time cannot be negative.',
-      );
+      throw const FormatException('Elapsed time cannot be negative.');
     }
 
     if (totalTime < 0) {
+      throw const FormatException('Total time cannot be negative.');
+    }
+
+    final expectedTotal = reactionTime + elapsedTime;
+    if ((totalTime - expectedTotal).abs() > 0.000001) {
       throw const FormatException(
-        'Total time cannot be negative.',
+        'Total time must equal reaction time plus elapsed time.',
       );
     }
 
@@ -188,9 +171,7 @@ class RaceResultModel {
       reactionTime: reactionTime,
       elapsedTime: elapsedTime,
       totalTime: totalTime,
-      status: RaceResultStatus.fromValue(
-        _requiredString(map, 'status'),
-      ),
+      status: RaceResultStatus.fromValue(_requiredString(map, 'status')),
       recordedBy: _requiredString(map, 'recordedBy'),
       recordedAt: _requiredDateTime(map, 'recordedAt'),
       updatedAt: _dateTimeOrNull(map['updatedAt']),
@@ -210,9 +191,7 @@ class RaceResultModel {
       'status': status.value,
       'recordedBy': recordedBy,
       'recordedAt': Timestamp.fromDate(recordedAt),
-      'updatedAt': updatedAt == null
-          ? null
-          : Timestamp.fromDate(updatedAt!),
+      'updatedAt': updatedAt == null ? null : Timestamp.fromDate(updatedAt!),
     };
   }
 
@@ -228,10 +207,7 @@ class RaceResultModel {
         status == RaceResultStatus.dnf;
   }
 
-  static String _requiredString(
-    Map<String, dynamic> map,
-    String field,
-  ) {
+  static String _requiredString(Map<String, dynamic> map, String field) {
     final value = map[field];
 
     if (value is! String || value.trim().isEmpty) {
@@ -243,10 +219,7 @@ class RaceResultModel {
     return value;
   }
 
-  static num _requiredNumber(
-    Map<String, dynamic> map,
-    String field,
-  ) {
+  static num _requiredNumber(Map<String, dynamic> map, String field) {
     final value = map[field];
 
     if (value is! num) {
@@ -258,10 +231,7 @@ class RaceResultModel {
     return value;
   }
 
-  static int _requiredInt(
-    Map<String, dynamic> map,
-    String field,
-  ) {
+  static int _requiredInt(Map<String, dynamic> map, String field) {
     final value = map[field];
 
     if (value is int) {
@@ -277,10 +247,7 @@ class RaceResultModel {
     );
   }
 
-  static DateTime _requiredDateTime(
-    Map<String, dynamic> map,
-    String field,
-  ) {
+  static DateTime _requiredDateTime(Map<String, dynamic> map, String field) {
     final value = map[field];
 
     if (value is Timestamp) {
@@ -321,8 +288,6 @@ class RaceResultModel {
       return DateTime.tryParse(value);
     }
 
-    throw const FormatException(
-      'Invalid date value in race result document.',
-    );
+    throw const FormatException('Invalid date value in race result document.');
   }
 }

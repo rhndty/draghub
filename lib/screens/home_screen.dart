@@ -1,32 +1,15 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import '../theme/app_colors.dart';
+
+import '../models/event_model.dart';
+import '../services/event_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/event_card.dart';
 import 'profile_screen.dart';
+import 'rider/event_detail_screen.dart';
+import 'rider/explore_events_screen.dart';
+import 'rider/garage_screen.dart';
+import 'rider/ticket_screen.dart';
 
-// Import Modular Rider Views Sesuai PRD v1.4, ERD v1.4 & Pembagian Tugas
-import 'rider/rider_upcoming_view.dart';
-import 'rider/rider_ongoing_view.dart';
-import 'rider/rider_podium_view.dart';
-
-// Import Layar Pengurus (Admin / Panitia)
-import 'admin/admin_telementry_screeen.dart';
-import 'panitia/tab_persetujuan_view.dart';
-import 'panitia/sekretaris_portal_screen.dart';
-import 'panitia/bendahara_portal_screen.dart';
-
-/// Shell Utama Rider & Portal Komunitas DragHub (Milik Raihan / Pembalap)
-/// Sesuai PRD v1.4, ERD v1.4, & Dokumen Pembagian Tugas GitFlow v1.4:
-/// - Top Navbar (Segmented Bar) HANYA berisi 2 Tab:
-///   * Tab 0: UPCOMING (Kejuaraan mendatang/pendaftaran buka via EventCard Alfa)
-///   * Tab 1: ONGOING (Paddock live, kartu balap rider, nomor resmi #001 & QR kehadiran)
-/// - Garasi Motor Balap dikelola khusus di PROFIL (ProfileScreen), TIDAK ada logic ganda di Home.
-/// - Bottom Navigation Bar:
-///   * Index 0: BALAPAN (Menampilkan Shell dengan Tab UPCOMING & ONGOING)
-///   * Index 1: PODIUM (Menampilkan Podium resmi juara 1-3 saat COMPLETED)
-///   * Index 2: PROFIL (Profil akun & Garasi Motor Balap)
-/// - Floating Button: PORTAL PENGURUS (Khusus role panitia/admin)
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -35,594 +18,817 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  // Top Navbar: 0 = UPCOMING, 1 = ONGOING
-  int _selectedTopTabIndex = 0;
-
-  // Bottom Navbar: 0 = BALAPAN, 1 = PODIUM, 2 = PROFIL
-  int _bottomNavIndex = 0;
-
-  String _userRole = 'anggota';
-  String _userName = 'Pembalap';
-  StreamSubscription<DocumentSnapshot>? _userSubscription;
-
-  bool get _isAdmin => [
-        'SUPER_ADMIN',
-        'RACE_DIRECTOR',
-        'VERIFIKATOR',
-        'RACE_CONTROL',
-        'ketua',
-        'wakil',
-        'sekretaris',
-        'bendahara',
-      ].contains(_userRole);
+  final _eventService = EventService();
+  final _searchController = TextEditingController();
+  late final Stream<List<EventModel>> _eventsStream;
+  int _index = 0;
+  String _filter = 'semua';
 
   @override
   void initState() {
     super.initState();
-    _listenToUserRole();
+    // Keep one Firestore subscription for the lifetime of this screen. Creating
+    // a new stream from build() on every keystroke/filter change can repeatedly
+    // cancel and recreate the listener, which leaves the body in an unstable
+    // loading state on slower devices.
+    _eventsStream = _createEventsStream();
   }
 
-  void _listenToUserRole() {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid != null) {
-      _userSubscription = FirebaseFirestore.instance
-          .collection('users')
-          .doc(uid)
-          .snapshots()
-          .listen((doc) {
-        if (doc.exists && mounted) {
-          final data = doc.data();
-          setState(() {
-            _userRole = data?['role'] ?? 'anggota';
-            _userName = data?['fullName'] ??
-                FirebaseAuth.instance.currentUser?.displayName ??
-                'Pembalap';
-          });
+  Stream<List<EventModel>> _createEventsStream() {
+    try {
+      return _eventService.getEventsStream().handleError((error, stackTrace) {
+        debugPrint('Rider home event stream error: $error');
+        if (stackTrace is StackTrace) {
+          debugPrintStack(stackTrace: stackTrace);
         }
       });
+    } catch (error, stackTrace) {
+      debugPrint('Rider home event stream could not start: $error');
+      debugPrintStack(stackTrace: stackTrace);
+      return Stream<List<EventModel>>.value(const <EventModel>[]);
     }
   }
 
   @override
   void dispose() {
-    _userSubscription?.cancel();
+    _searchController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final pages = [
+      _buildHome(),
+      const ExploreEventsScreen(),
+      const TicketScreen(),
+      const GarageScreen(),
+      const ProfileScreen(),
+    ];
+
     return Scaffold(
-      backgroundColor: AppColors.background,
-      body: _buildCurrentBody(),
-      bottomNavigationBar: _buildBottomNavigationBar(),
-      floatingActionButton: _isAdmin ? _buildAdminFloatingButton() : null,
+      backgroundColor: _StitchColors.surface,
+      body: pages[_index],
+      bottomNavigationBar: _RiderBottomNav(
+        currentIndex: _index,
+        onDestinationSelected: (value) => setState(() => _index = value),
+      ),
     );
   }
 
-  Widget _buildCurrentBody() {
-    switch (_bottomNavIndex) {
-      case 1:
-        return _buildPodiumShell();
-      case 2:
-        return const ProfileScreen();
-      case 0:
+  Widget _buildHome() {
+    return SafeArea(
+      bottom: false,
+      child: StreamBuilder<List<EventModel>>(
+        stream: _eventsStream,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Column(
+              children: [
+                const _HomeTopBar(),
+                Expanded(
+                  child: _StreamErrorState(
+                    message: 'Event belum dapat dimuat. Silakan coba lagi.',
+                    onRetry: () => setState(() {}),
+                  ),
+                ),
+              ],
+            );
+          }
+
+          final events = (snapshot.data ?? const <EventModel>[])
+              .where(
+                (event) =>
+                    event.status == 'PUBLISHED' ||
+                    event.status == 'ONGOING' ||
+                    event.status == 'COMPLETED',
+              )
+              .where(_matchesFilter)
+              .where(_matchesSearch)
+              .toList();
+          final active = events
+              .where((event) => event.status == 'ONGOING')
+              .toList();
+          final otherEvents = events
+              .where((event) => event.status != 'ONGOING')
+              .toList();
+
+          return Column(
+            children: [
+              _HomeTopBar(),
+              Expanded(
+                child: RefreshIndicator(
+                  color: _StitchColors.primaryContainer,
+                  onRefresh: () async {},
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        sliver: SliverToBoxAdapter(child: _LocationRow()),
+                      ),
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                        sliver: SliverToBoxAdapter(
+                          child: _PromoBanner(
+                            controller: _searchController,
+                            onSearchChanged: (_) => setState(() {}),
+                          ),
+                        ),
+                      ),
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                        sliver: SliverToBoxAdapter(
+                          child: _FilterChips(
+                            selected: _filter,
+                            onSelected: (filter) =>
+                                setState(() => _filter = filter),
+                          ),
+                        ),
+                      ),
+                      if (snapshot.connectionState == ConnectionState.waiting)
+                        const SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (events.isEmpty)
+                        const SliverToBoxAdapter(child: _EmptyEvents())
+                      else ...[
+                        if (active.isNotEmpty) ...[
+                          const SliverToBoxAdapter(
+                            child: _SectionHeader(
+                              title: 'Event Sedang Berlangsung',
+                              live: true,
+                              trailing: 'Lihat Semua',
+                            ),
+                          ),
+                          _eventList(active),
+                        ],
+                        if (otherEvents.isNotEmpty) ...[
+                          SliverToBoxAdapter(
+                            child: _SectionHeader(
+                              title: _filter == 'selesai'
+                                  ? 'Event Selesai'
+                                  : 'Event Mendatang',
+                              trailing: _filter == 'selesai'
+                                  ? 'Riwayat'
+                                  : 'Kalender 2025',
+                            ),
+                          ),
+                          _eventList(otherEvents),
+                        ],
+                      ],
+                      const SliverToBoxAdapter(child: SizedBox(height: 12)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  SliverPadding _eventList(List<EventModel> events) {
+    return SliverPadding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+      sliver: SliverList(
+        delegate: SliverChildBuilderDelegate((context, index) {
+          try {
+            final event = events[index];
+            return EventCard(
+              event: event,
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => EventDetailScreen(event: event),
+                ),
+              ),
+            );
+          } catch (error, stackTrace) {
+            debugPrint('Failed to render home event card: $error');
+            debugPrintStack(stackTrace: stackTrace);
+            return const _EventCardError();
+          }
+        }, childCount: events.length),
+      ),
+    );
+  }
+
+  bool _matchesSearch(EventModel event) {
+    final query = _searchController.text.trim().toLowerCase();
+    if (query.isEmpty) return true;
+    return '${event.title} ${event.location}'.toLowerCase().contains(query);
+  }
+
+  bool _matchesFilter(EventModel event) {
+    switch (_filter) {
+      case 'matic':
+        return event.vehicleType == 'MATIC';
+      case 'kopling':
+        return event.vehicleType == 'KOPLING';
+      case 'berlangsung':
+        return event.status == 'ONGOING';
+      case 'selesai':
+        return event.status == 'COMPLETED';
       default:
-        return _buildRiderRaceShell();
+        return true;
     }
   }
+}
 
-  // ===========================================================================
-  // SHELL BALAPAN: TOP BAR (UPCOMING & ONGOING)
-  // ===========================================================================
+class _EventCardError extends StatelessWidget {
+  const _EventCardError();
 
-  Widget _buildRiderRaceShell() {
-    return SafeArea(
-      child: Column(
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _StitchColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: const [_StitchShadows.small],
+      ),
+      child: const Row(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 0),
-            child: Column(
-              children: [
-                _buildTopHeader(),
-                const SizedBox(height: 14),
-                _buildRiderStatusBadge(),
-                const SizedBox(height: 14),
-                _buildSegmentedTabSelector(),
-                const SizedBox(height: 14),
-              ],
-            ),
-          ),
+          Icon(Icons.warning_amber, color: _StitchColors.onSurfaceVariant),
+          SizedBox(width: 8),
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 20.0),
-              child: _buildActiveTopTabContent(),
+            child: Text(
+              'Detail event tidak dapat ditampilkan.',
+              style: _StitchTextStyles.bodySmall,
             ),
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildActiveTopTabContent() {
-    if (_selectedTopTabIndex == 0) {
-      return RiderUpcomingView(
-        onSwitchToOngoing: () {
-          setState(() => _selectedTopTabIndex = 1);
-        },
-      );
-    } else {
-      return RiderOngoingView(
-        onOpenPodium: () {
-          setState(() => _bottomNavIndex = 1);
-        },
-      );
-    }
-  }
+/*
+  The remaining Home widgets intentionally stay below the state object.  The
+  card builder above is isolated so a malformed Firestore event cannot make
+  the entire Rider home body fail during a frame.
+*/
 
-  // ===========================================================================
-  // SHELL PODIUM RESMI
-  // ===========================================================================
+class _HomeTopBar extends StatelessWidget {
+  const _HomeTopBar();
 
-  Widget _buildPodiumShell() {
-    return SafeArea(
-      child: Column(
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 64,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      decoration: const BoxDecoration(
+        color: Color(0xE6FFFFFF),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x0A000000),
+            blurRadius: 8,
+            offset: Offset(0, 1),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20.0, 16.0, 20.0, 0),
-            child: Column(
-              children: [
-                _buildTopHeader(),
-                const SizedBox(height: 14),
-                _buildRiderStatusBadge(),
-                const SizedBox(height: 14),
-              ],
-            ),
-          ),
-          const Expanded(
-            child: SingleChildScrollView(
-              padding: EdgeInsets.symmetric(horizontal: 20.0),
-              child: RiderPodiumView(),
-            ),
+          const Text('BERANDA RIDER', style: _StitchTextStyles.topTitle),
+          Row(
+            children: [
+              IconButton(
+                onPressed: () {},
+                icon: const Icon(Icons.notifications),
+                color: _StitchColors.onSurfaceVariant,
+                tooltip: 'Notifikasi',
+              ),
+              Container(
+                width: 32,
+                height: 32,
+                decoration: const BoxDecoration(
+                  color: _StitchColors.primary,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.person,
+                  size: 18,
+                  color: _StitchColors.onPrimary,
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
+}
 
-  // ===========================================================================
-  // HEADER & STATUS BADGE
-  // ===========================================================================
+class _LocationRow extends StatelessWidget {
+  const _LocationRow();
 
-  Widget _buildTopHeader() {
+  @override
+  Widget build(BuildContext context) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(7),
-              decoration: BoxDecoration(
-                color: AppColors.primaryMaroon,
-                borderRadius: BorderRadius.circular(10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          decoration: BoxDecoration(
+            color: _StitchColors.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: const [_StitchShadows.small],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: const [
+              Icon(
+                Icons.location_on,
+                size: 18,
+                color: _StitchColors.primaryContainer,
               ),
-              child: const Icon(Icons.speed, color: Colors.white, size: 22),
-            ),
-            const SizedBox(width: 10),
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'DRAGHUB',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w900,
-                    color: AppColors.textDark,
-                    letterSpacing: 1.5,
-                  ),
-                ),
-                Text(
-                  'SISTEM BALAP MOTOR RESMI',
-                  style: TextStyle(
-                    fontSize: 8,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textMuted,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-              ],
-            ),
-          ],
+              SizedBox(width: 4),
+              Text(
+                'Bekasi • Sirkuit Sentul',
+                style: _StitchTextStyles.labelMedium,
+              ),
+              SizedBox(width: 4),
+              Icon(
+                Icons.expand_more,
+                size: 16,
+                color: _StitchColors.onSurfaceVariant,
+              ),
+            ],
+          ),
         ),
-        CircleAvatar(
-          radius: 18,
-          backgroundColor: AppColors.primaryMaroon,
-          child: Text(
-            _userName.isNotEmpty ? _userName[0].toUpperCase() : 'R',
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-              fontSize: 13,
-            ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: _StitchColors.primaryFixed,
+            borderRadius: BorderRadius.circular(999),
+            boxShadow: const [_StitchShadows.small],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: const [
+              SizedBox(
+                width: 8,
+                height: 8,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: _StitchColors.primaryContainer,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              SizedBox(width: 4),
+              Text('RIDER', style: _StitchTextStyles.badge),
+            ],
           ),
         ),
       ],
     );
   }
+}
 
-  Widget _buildRiderStatusBadge() {
+class _PromoBanner extends StatelessWidget {
+  const _PromoBanner({required this.controller, required this.onSearchChanged});
+
+  final TextEditingController controller;
+  final ValueChanged<String> onSearchChanged;
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-      decoration: BoxDecoration(
-        color: AppColors.segmentBackground,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.borderLight),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.two_wheeler, color: AppColors.primaryMaroon, size: 16),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              _userName.toUpperCase(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: AppColors.textDark,
-                fontWeight: FontWeight.w900,
-                fontSize: 11,
-                letterSpacing: 0.5,
-              ),
-            ),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: AppColors.primaryMaroon.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Text(
-              _userRole.toUpperCase(),
-              style: const TextStyle(
-                color: AppColors.primaryMaroon,
-                fontSize: 9,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Container(
-            width: 7,
-            height: 7,
-            decoration: const BoxDecoration(
-              color: Colors.green,
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 4),
-          const Text(
-            'PADDOCK',
-            style: TextStyle(
-              color: AppColors.textMuted,
-              fontSize: 8,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 0.6,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ===========================================================================
-  // TOP SEGMENTED BAR: HANYA UPCOMING & ONGOING (SESUAI PERMINTAAN)
-  // ===========================================================================
-
-  Widget _buildSegmentedTabSelector() {
-    return Container(
-      height: 44,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AppColors.segmentBackground,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Expanded(child: _buildSegmentButton(0, 'UPCOMING')),
-          Expanded(child: _buildSegmentButton(1, 'ONGOING')),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSegmentButton(int index, String title) {
-    final isSelected = _selectedTopTabIndex == index;
-    return GestureDetector(
-      onTap: () {
-        setState(() {
-          _selectedTopTabIndex = index;
-        });
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        decoration: BoxDecoration(
-          color: isSelected ? Colors.white : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.06),
-                    blurRadius: 4,
-                    offset: const Offset(0, 2),
-                  )
-                ]
-              : [],
+      padding: const EdgeInsets.all(16),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            _StitchColors.primaryFixed,
+            Color(0x80FFDADA),
+            _StitchColors.surfaceContainerLowest,
+          ],
         ),
-        child: Center(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (index == 1) ...[
-                Container(
-                  width: 6,
-                  height: 6,
-                  margin: const EdgeInsets.only(right: 6),
-                  decoration: BoxDecoration(
-                    color: isSelected ? Colors.red.shade700 : AppColors.textMuted,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ],
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: isSelected ? FontWeight.w900 : FontWeight.w600,
-                  letterSpacing: 0.6,
-                  color: isSelected ? AppColors.primaryMaroon : AppColors.textMuted,
-                ),
+        borderRadius: BorderRadius.all(Radius.circular(12)),
+        boxShadow: [_StitchShadows.small],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: const [
+              Icon(
+                Icons.sports_motorsports,
+                size: 18,
+                color: _StitchColors.primaryContainer,
               ),
+              SizedBox(width: 4),
+              Text('MUSIM BALAP 2025', style: _StitchTextStyles.badge),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  // ===========================================================================
-  // BOTTOM NAVIGATION BAR: BALAPAN, PODIUM, PROFIL
-  // ===========================================================================
-
-  Widget _buildBottomNavigationBar() {
-    return Container(
-      height: 68,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: AppColors.borderLight)),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _buildBottomNavItem(
-            index: 0,
-            icon: Icons.speed,
-            label: 'BALAPAN',
-            onTap: () {
-              setState(() => _bottomNavIndex = 0);
-            },
+          const SizedBox(height: 4),
+          const Text(
+            'Siap Gaspol di Lintasan Resmi',
+            style: _StitchTextStyles.headline,
           ),
-          _buildBottomNavItem(
-            index: 1,
-            icon: Icons.emoji_events_outlined,
-            label: 'PODIUM',
-            onTap: () {
-              setState(() => _bottomNavIndex = 1);
-            },
+          const SizedBox(height: 4),
+          const Text(
+            'Cek jadwal drag race, regulasi piston, dan amankan slot balapmu',
+            style: _StitchTextStyles.bodySmall,
           ),
-          _buildBottomNavItem(
-            index: 2,
-            icon: Icons.person_outline,
-            label: 'PROFIL',
-            onTap: () {
-              setState(() => _bottomNavIndex = 2);
-            },
+          const SizedBox(height: 8),
+          Container(
+            height: 44,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: _StitchColors.surfaceContainerLowest,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: const [_StitchShadows.small],
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.search,
+                  size: 20,
+                  color: _StitchColors.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextField(
+                    controller: controller,
+                    onChanged: onSearchChanged,
+                    style: _StitchTextStyles.bodyMedium,
+                    decoration: const InputDecoration(
+                      hintText: 'Cari nama event atau sirkuit...',
+                      hintStyle: _StitchTextStyles.searchHint,
+                      border: InputBorder.none,
+                      isCollapsed: true,
+                    ),
+                  ),
+                ),
+                if (controller.text.isNotEmpty)
+                  IconButton(
+                    onPressed: () {
+                      controller.clear();
+                      onSearchChanged('');
+                    },
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28),
+                    icon: const Icon(
+                      Icons.close,
+                      size: 18,
+                      color: _StitchColors.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildBottomNavItem({
-    required int index,
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-  }) {
-    final isSelected = _bottomNavIndex == index;
+class _FilterChips extends StatelessWidget {
+  const _FilterChips({required this.selected, required this.onSelected});
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        color: Colors.transparent,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              color: isSelected ? AppColors.primaryMaroon : AppColors.textMuted,
-              size: 24,
-            ),
-            const SizedBox(height: 3),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 9,
-                fontWeight: isSelected ? FontWeight.w900 : FontWeight.bold,
-                color: isSelected ? AppColors.primaryMaroon : AppColors.textMuted,
-                letterSpacing: 0.5,
+  final String selected;
+  final ValueChanged<String> onSelected;
+
+  static const _filters = <String, String>{
+    'semua': 'Semua',
+    'matic': 'Matic',
+    'kopling': 'Kopling',
+    'berlangsung': 'Berlangsung',
+    'selesai': 'Selesai',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: _filters.entries.map((entry) {
+          final active = entry.key == selected;
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: InkWell(
+              onTap: () => onSelected(entry.key),
+              borderRadius: BorderRadius.circular(999),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: active
+                      ? _StitchColors.primaryContainer
+                      : _StitchColors.surfaceContainerLowest,
+                  borderRadius: BorderRadius.circular(999),
+                  boxShadow: const [_StitchShadows.small],
+                ),
+                child: Text(
+                  entry.value,
+                  style: _StitchTextStyles.labelMedium.copyWith(
+                    color: active
+                        ? _StitchColors.onPrimary
+                        : _StitchColors.onSurfaceVariant,
+                  ),
+                ),
               ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({
+    required this.title,
+    required this.trailing,
+    this.live = false,
+  });
+
+  final String title;
+  final String trailing;
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
+      child: Row(
+        children: [
+          if (live) ...[
+            const SizedBox(
+              width: 10,
+              height: 10,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: _StitchColors.primaryContainer,
+                  shape: BoxShape.circle,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
+          Text(title, style: _StitchTextStyles.sectionTitle),
+          const Spacer(),
+          Text(trailing, style: _StitchTextStyles.sectionTrailing),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyEvents extends StatelessWidget {
+  const _EmptyEvents();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 24, 16, 24),
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: _StitchColors.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: const [_StitchShadows.small],
+      ),
+      child: const Column(
+        children: [
+          Icon(
+            Icons.event_busy,
+            size: 40,
+            color: _StitchColors.onSurfaceVariant,
+          ),
+          SizedBox(height: 8),
+          Text(
+            'Belum ada event ditemukan',
+            style: _StitchTextStyles.sectionTitle,
+          ),
+          SizedBox(height: 4),
+          Text(
+            'Coba ubah kata kunci pencarian atau pilih filter kelas lainnya.',
+            textAlign: TextAlign.center,
+            style: _StitchTextStyles.bodySmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StreamErrorState extends StatelessWidget {
+  const _StreamErrorState({required this.message, required this.onRetry});
+
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.cloud_off,
+              size: 40,
+              color: _StitchColors.onSurfaceVariant,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: _StitchTextStyles.bodyMedium,
+            ),
+            const SizedBox(height: 12),
+            TextButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Coba Lagi'),
             ),
           ],
         ),
       ),
     );
   }
+}
 
-  // ===========================================================================
-  // FLOATING BUTTON & MODAL UNTUK ROLE PENGURUS KOMUNITAS
-  // ===========================================================================
+class _RiderBottomNav extends StatelessWidget {
+  const _RiderBottomNav({
+    required this.currentIndex,
+    required this.onDestinationSelected,
+  });
 
-  Widget _buildAdminFloatingButton() {
-    return FloatingActionButton.extended(
-      onPressed: _showAdminFloatingMenu,
-      backgroundColor: AppColors.primaryMaroon,
-      elevation: 4,
-      icon: const Icon(Icons.admin_panel_settings, color: Colors.white, size: 18),
-      label: const Text(
-        'PORTAL PENGURUS',
-        style: TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.bold,
-          letterSpacing: 0.8,
-          color: Colors.white,
+  final int currentIndex;
+  final ValueChanged<int> onDestinationSelected;
+
+  static const _items = <({IconData icon, String label})>[
+    (icon: Icons.home, label: 'Beranda'),
+    (icon: Icons.explore, label: 'Jelajah'),
+    (icon: Icons.confirmation_number, label: 'Tiket Saya'),
+    (icon: Icons.garage, label: 'Garasi'),
+    (icon: Icons.person, label: 'Profil'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      child: Container(
+        height: 80,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: const BoxDecoration(
+          color: Color(0xE6FFFFFF),
+          boxShadow: [
+            BoxShadow(
+              color: Color(0x0A000000),
+              blurRadius: 8,
+              offset: Offset(0, -1),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            for (var index = 0; index < _items.length; index++)
+              InkWell(
+                onTap: () => onDestinationSelected(index),
+                borderRadius: BorderRadius.circular(8),
+                child: SizedBox(
+                  width: 64,
+                  height: 56,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        _items[index].icon,
+                        color: currentIndex == index
+                            ? _StitchColors.primary
+                            : _StitchColors.onSurfaceVariant,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _items[index].label,
+                        textAlign: TextAlign.center,
+                        style: _StitchTextStyles.navLabel.copyWith(
+                          color: currentIndex == index
+                              ? _StitchColors.primary
+                              : _StitchColors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
   }
+}
 
-  void _showAdminFloatingMenu() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withValues(alpha: 0.3),
-      builder: (context) {
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(height: 20),
-              const Text(
-                'PORTAL RESMI PENGURUS KOMUNITAS',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.primaryMaroon,
-                  letterSpacing: 1.2,
-                ),
-              ),
-              const SizedBox(height: 24),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceAround,
-                children: [
-                  _buildAdminMenuIcon(
-                    icon: Icons.event_note_outlined,
-                    label: 'EVENT',
-                    isActive: _userRole == 'SUPER_ADMIN' ||
-                        _userRole == 'sekretaris' ||
-                        _userRole == 'ketua' ||
-                        _userRole == 'wakil',
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const SekretarisPortalScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                  _buildAdminMenuIcon(
-                    icon: Icons.gavel_outlined,
-                    label: 'PERSETUJUAN',
-                    isActive: _userRole == 'SUPER_ADMIN' ||
-                        _userRole == 'ketua' ||
-                        _userRole == 'wakil',
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const TabPersetujuanView(),
-                        ),
-                      );
-                    },
-                  ),
-                  _buildAdminMenuIcon(
-                    icon: Icons.request_quote_outlined, 
-                    label: 'FINANSIAL', 
-                    isActive: _userRole == 'SUPER_ADMIN' || _userRole == 'VERIFIKATOR' || _userRole == 'bendahara' || _userRole == 'ketua' || _userRole == 'wakil' || _userRole == 'sekretaris', 
-                    onTap: () {
-                      if (!(_userRole == 'SUPER_ADMIN' || _userRole == 'VERIFIKATOR' || _userRole == 'bendahara' || _userRole == 'ketua' || _userRole == 'wakil' || _userRole == 'sekretaris')) return; 
-                      Navigator.pop(context);
-                      Navigator.push(context, MaterialPageRoute(builder: (context) => const BendaharaPortalScreen()));
-                    }
-                  ),
-                  _buildAdminMenuIcon(
-                    icon: Icons.timer_outlined,
-                    label: 'TIMING',
-                    isActive: _userRole == 'SUPER_ADMIN' ||
-                        _userRole == 'RACE_CONTROL' ||
-                        _userRole == 'wakil' ||
-                        _userRole == 'ketua',
-                    onTap: () {
-                      Navigator.pop(context);
-                      Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (context) => const AdminTelementryScreen(),
-                        ),
-                      );
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-            ],
-          ),
-        );
-      },
-    );
-  }
+class _StitchColors {
+  const _StitchColors._();
 
-  Widget _buildAdminMenuIcon({
-    required IconData icon,
-    required String label,
-    required bool isActive,
-    required VoidCallback onTap,
-  }) {
-    final Color color =
-        isActive ? AppColors.primaryMaroon : AppColors.textMuted.withValues(alpha: 0.3);
+  static const surface = Color(0xFFF9F9FF);
+  static const surfaceContainerLowest = Color(0xFFFFFFFF);
+  static const primary = Color(0xFFB80035);
+  static const primaryContainer = Color(0xFFE11D48);
+  static const primaryFixed = Color(0xFFFFDADA);
+  static const onPrimary = Color(0xFFFFFFFF);
+  static const onPrimaryFixed = Color(0xFF40000C);
+  static const onSurface = Color(0xFF111C2D);
+  static const onSurfaceVariant = Color(0xFF5C3F40);
+}
 
-    return GestureDetector(
-      onTap: isActive ? onTap : null,
-      child: Column(
-        children: [
-          Icon(icon, size: 28, color: color),
-          const SizedBox(height: 8),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 9,
-              fontWeight: FontWeight.bold,
-              letterSpacing: 1.0,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+class _StitchTextStyles {
+  const _StitchTextStyles._();
+
+  static const topTitle = TextStyle(
+    fontFamily: AppTheme.displayFont,
+    fontSize: 20,
+    height: 28 / 20,
+    letterSpacing: -0.2,
+    fontWeight: FontWeight.w600,
+    color: _StitchColors.onSurface,
+  );
+  static const labelMedium = TextStyle(
+    fontFamily: AppTheme.bodyFont,
+    fontSize: 12,
+    height: 16 / 12,
+    letterSpacing: 0.24,
+    fontWeight: FontWeight.w600,
+    color: _StitchColors.onSurface,
+  );
+  static const badge = TextStyle(
+    fontFamily: AppTheme.bodyFont,
+    fontSize: 10,
+    height: 14 / 10,
+    letterSpacing: 0.4,
+    fontWeight: FontWeight.w600,
+    color: _StitchColors.onPrimaryFixed,
+  );
+  static const headline = TextStyle(
+    fontFamily: AppTheme.displayFont,
+    fontSize: 24,
+    height: 32 / 24,
+    letterSpacing: -0.48,
+    fontWeight: FontWeight.w700,
+    color: _StitchColors.onSurface,
+  );
+  static const bodySmall = TextStyle(
+    fontFamily: AppTheme.bodyFont,
+    fontSize: 12,
+    height: 16 / 12,
+    color: _StitchColors.onSurfaceVariant,
+  );
+  static const bodyMedium = TextStyle(
+    fontFamily: AppTheme.bodyFont,
+    fontSize: 14,
+    height: 20 / 14,
+    color: _StitchColors.onSurface,
+  );
+  static const searchHint = TextStyle(
+    fontFamily: AppTheme.bodyFont,
+    fontSize: 14,
+    height: 20 / 14,
+    color: Color(0x995C3F40),
+  );
+  static const sectionTitle = TextStyle(
+    fontFamily: AppTheme.displayFont,
+    fontSize: 16,
+    height: 24 / 16,
+    fontWeight: FontWeight.w600,
+    color: _StitchColors.onSurface,
+  );
+  static const sectionTrailing = TextStyle(
+    fontFamily: AppTheme.bodyFont,
+    fontSize: 10,
+    height: 14 / 10,
+    letterSpacing: 0.4,
+    fontWeight: FontWeight.w600,
+    color: _StitchColors.primaryContainer,
+  );
+  static const navLabel = TextStyle(
+    fontFamily: AppTheme.bodyFont,
+    fontSize: 10,
+    height: 14 / 10,
+    letterSpacing: 0.4,
+    fontWeight: FontWeight.w600,
+  );
+}
+
+class _StitchShadows {
+  const _StitchShadows._();
+
+  static const small = BoxShadow(
+    color: Color(0x0A000000),
+    blurRadius: 4,
+    offset: Offset(0, 1),
+  );
 }

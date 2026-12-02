@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 import '../models/user_model.dart';
+import 'podium_service.dart';
 
 class EventStatusService {
   EventStatusService({FirebaseAuth? auth, FirebaseFirestore? firestore})
@@ -10,6 +11,8 @@ class EventStatusService {
 
   final FirebaseAuth _auth;
   final FirebaseFirestore _firestore;
+
+  PodiumService get _podiumService => PodiumService(firestore: _firestore);
 
   Future<void> approveDraft(String eventId) {
     return _changeDraftStatus(
@@ -37,10 +40,17 @@ class EventStatusService {
 
   Future<void> completeEvent({
     required String eventId,
-    required List<Map<String, dynamic>> podium,
+    List<Map<String, dynamic>>? podium,
   }) async {
-    if (podium.length > 3) {
-      throw ArgumentError.value(podium.length, 'podium.length', 'Must be <= 3');
+    // Always recalculate from the authoritative race_results collection when
+    // closing the event. A caller cannot inject an arbitrary podium snapshot.
+    final calculatedPodium = await _podiumService.calculatePodium(eventId);
+    if (calculatedPodium.length > 3) {
+      throw ArgumentError.value(
+        calculatedPodium.length,
+        'podium.length',
+        'Must be <= 3',
+      );
     }
 
     await _runManagerTransition(
@@ -48,8 +58,7 @@ class EventStatusService {
       expectedStatus: 'ONGOING',
       update: {
         'status': 'COMPLETED',
-        'podium': podium,
-        'podiumCalculatedAt': FieldValue.serverTimestamp(),
+        'podium': calculatedPodium,
         'completedAt': FieldValue.serverTimestamp(),
       },
     );

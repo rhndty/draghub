@@ -97,6 +97,35 @@ class MotorcycleService {
     return docRef.id;
   }
 
+  Future<void> updateMotorcycle({
+    required String bikeId,
+    required String brand,
+    required String modelName,
+    required String vehicleType,
+    required double pistonDiameterMm,
+  }) async {
+    final currentUser = _auth.currentUser;
+    if (currentUser == null) throw Exception('Rider harus login.');
+    if (!MotorcycleModel.supportedBrands.contains(brand.trim())) {
+      throw Exception('Merk kendaraan tidak didukung.');
+    }
+    if (modelName.trim().isEmpty || pistonDiameterMm <= 0) {
+      throw Exception('Nama kendaraan dan diameter piston wajib valid.');
+    }
+    final reference = _bikesCollection.doc(bikeId);
+    final existing = await reference.get();
+    if (!existing.exists || existing.data()?['userId'] != currentUser.uid) {
+      throw Exception('Motor tidak ditemukan atau bukan milik rider.');
+    }
+    final type = VehicleType.fromValue(vehicleType.toUpperCase());
+    await reference.update({
+      'brand': brand.trim(),
+      'modelName': modelName.trim(),
+      'vehicleType': type.value,
+      'pistonDiameterMm': pistonDiameterMm,
+    });
+  }
+
   /// Menghapus motor dari garasi rider
   Future<void> deleteMotorcycle(String bikeId) async {
     final currentUser = _auth.currentUser;

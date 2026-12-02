@@ -6,6 +6,8 @@ class EventModel {
   final String eventId;
   final String title;
   final String location;
+  final double? latitude;
+  final double? longitude;
   final DateTime eventDate;
   final String imageUrl;
   final String className;
@@ -28,6 +30,8 @@ class EventModel {
     required this.eventId,
     required this.title,
     required this.location,
+    this.latitude,
+    this.longitude,
     required this.eventDate,
     required this.imageUrl,
     required this.className,
@@ -100,6 +104,8 @@ class EventModel {
       eventId: id,
       title: data['title'] ?? '',
       location: data['location'] ?? '',
+      latitude: (data['latitude'] as num?)?.toDouble(),
+      longitude: (data['longitude'] as num?)?.toDouble(),
       eventDate: parseDate(data['eventDate']),
       imageUrl: data['imageUrl'] ?? '',
       className: data['className'] ?? '',
@@ -124,6 +130,8 @@ class EventModel {
     return {
       'title': title,
       'location': location,
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
       'eventDate': Timestamp.fromDate(eventDate),
       'imageUrl': imageUrl,
       'className': className,
