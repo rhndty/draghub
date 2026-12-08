@@ -147,6 +147,31 @@ class MotorcycleService {
     await _bikesCollection.doc(bikeId).delete();
   }
 
+  /// Mengambil daftar semua motor milik rider dari garasi
+  Future<List<MotorcycleModel>> getMyMotorcycles({String? userId}) async {
+    final uid = userId ?? _auth.currentUser?.uid;
+    if (uid == null) return [];
+
+    final snapshot = await _bikesCollection
+        .where('userId', isEqualTo: uid)
+        .get();
+
+    final bikes = <MotorcycleModel>[];
+    for (final doc in snapshot.docs) {
+      try {
+        bikes.add(MotorcycleModel.fromMap(doc.data(), documentId: doc.id));
+      } catch (_) {}
+    }
+
+    bikes.sort((a, b) {
+      if (a.createdAt == null && b.createdAt == null) return 0;
+      if (a.createdAt == null) return 1;
+      if (b.createdAt == null) return -1;
+      return b.createdAt!.compareTo(a.createdAt!);
+    });
+    return bikes;
+  }
+
   /// Mengambil daftar motor milik rider yang memenuhi syarat kelas event (PRD 3.1)
   /// Syarat Lolos Seleksi Pendaftaran:
   /// 1. Tipe transmisi motor == tipe transmisi event (MATIC / KOPLING)

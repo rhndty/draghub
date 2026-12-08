@@ -66,150 +66,159 @@ class _TabKasViewState extends State<TabKasView> {
   }
 
   Future<void> _openManualForm() async {
-    final title = TextEditingController();
-    final amount = TextEditingController();
-    final notes = TextEditingController();
-    String type = 'MASUK';
-    String category = 'OPERASIONAL';
-
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: _FinanceColors.surface,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setModal) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            20,
-            16,
-            MediaQuery.of(context).viewInsets.bottom + 20,
+      builder: (_) => _ManualKasSheet(service: _service),
+    );
+  }
+}
+
+class _ManualKasSheet extends StatefulWidget {
+  const _ManualKasSheet({required this.service});
+  final KasService service;
+
+  @override
+  State<_ManualKasSheet> createState() => _ManualKasSheetState();
+}
+
+class _ManualKasSheetState extends State<_ManualKasSheet> {
+  final _title = TextEditingController();
+  final _amount = TextEditingController();
+  final _notes = TextEditingController();
+  String _type = 'MASUK';
+  String _category = 'OPERASIONAL';
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _amount.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final nominal = int.tryParse(_amount.text.trim());
+    if (_title.text.trim().isEmpty || nominal == null || nominal <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Lengkapi nominal dan keterangan transaksi.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await widget.service.recordManualKasTransaction(
+        title: _title.text.trim(),
+        category: _category,
+        type: _type,
+        amount: nominal,
+        notes: _notes.text.trim(),
+      );
+      if (mounted) Navigator.pop(context);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.fromLTRB(
+      16,
+      20,
+      16,
+      MediaQuery.of(context).viewInsets.bottom + 20,
+    ),
+    child: SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('Catat Kas Manual', style: _FinanceText.modalTitle),
+          const SizedBox(height: 16),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'MASUK', label: Text('Kas Masuk')),
+              ButtonSegment(value: 'KELUAR', label: Text('Kas Keluar')),
+            ],
+            selected: {_type},
+            onSelectionChanged: (value) => setState(() => _type = value.first),
           ),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text('Catat Kas Manual', style: _FinanceText.modalTitle),
-                const SizedBox(height: 16),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(value: 'MASUK', label: Text('Kas Masuk')),
-                    ButtonSegment(value: 'KELUAR', label: Text('Kas Keluar')),
-                  ],
-                  selected: {type},
-                  onSelectionChanged: (value) =>
-                      setModal(() => type = value.first),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: amount,
-                  keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(
-                    labelText: 'Nominal Transaksi (Rp)',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: title,
-                  decoration: const InputDecoration(
-                    labelText: 'Keterangan / Deskripsi',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: category,
-                  decoration: const InputDecoration(
-                    labelText: 'Alokasi Pos Kas',
-                  ),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'PENDAFTARAN_EVENT',
-                      child: Text('Pendaftaran Event'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'IURAN_ANGGOTA',
-                      child: Text('Iuran Anggota'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'OPERASIONAL',
-                      child: Text('Operasional Balap'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'SEWA_SIRKUIT',
-                      child: Text('Sewa Sirkuit'),
-                    ),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) setModal(() => category = value);
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: notes,
-                  maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'Catatan'),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () => Navigator.pop(sheetContext),
-                        child: const Text('Batal'),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      flex: 2,
-                      child: ElevatedButton.icon(
-                        onPressed: () async {
-                          final nominal = int.tryParse(amount.text.trim());
-                          if (title.text.trim().isEmpty ||
-                              nominal == null ||
-                              nominal <= 0) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'Lengkapi nominal dan keterangan transaksi.',
-                                ),
-                              ),
-                            );
-                            return;
-                          }
-                          try {
-                            await _service.recordManualKasTransaction(
-                              title: title.text.trim(),
-                              category: category,
-                              type: type,
-                              amount: nominal,
-                              notes: notes.text.trim(),
-                            );
-                            if (sheetContext.mounted) {
-                              Navigator.pop(sheetContext);
-                            }
-                          } catch (error) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(error.toString())),
-                              );
-                            }
-                          }
-                        },
-                        icon: const Icon(Icons.save),
-                        label: const Text('Simpan Pembukuan'),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+          const SizedBox(height: 12),
+          TextField(
+            controller: _amount,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'Nominal Transaksi (Rp)',
             ),
           ),
-        ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _title,
+            decoration: const InputDecoration(
+              labelText: 'Keterangan / Deskripsi',
+            ),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue: _category,
+            decoration: const InputDecoration(labelText: 'Alokasi Pos Kas'),
+            items: const [
+              DropdownMenuItem(
+                value: 'IURAN_ANGGOTA',
+                child: Text('Iuran Anggota'),
+              ),
+              DropdownMenuItem(
+                value: 'OPERASIONAL',
+                child: Text('Operasional Balap'),
+              ),
+              DropdownMenuItem(
+                value: 'SEWA_SIRKUIT',
+                child: Text('Sewa Sirkuit'),
+              ),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => _category = value);
+            },
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _notes,
+            maxLines: 2,
+            decoration: const InputDecoration(labelText: 'Catatan'),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _saving ? null : () => Navigator.pop(context),
+                  child: const Text('Batal'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: ElevatedButton.icon(
+                  onPressed: _saving ? null : _save,
+                  icon: const Icon(Icons.save),
+                  label: Text(_saving ? 'Menyimpan...' : 'Simpan Pembukuan'),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
-    );
-    title.dispose();
-    amount.dispose();
-    notes.dispose();
-  }
+    ),
+  );
 }
 
 class _FinanceContextHeader extends StatelessWidget {
@@ -230,7 +239,7 @@ class _FinanceContextHeader extends StatelessWidget {
       ),
       SizedBox(height: 4),
       Text(
-        'Buku Kas & Laporan Finansial Resmi IMI 2025',
+        'Buku Kas & Laporan Finansial DragHub',
         style: _FinanceText.pageTitle,
       ),
       SizedBox(height: 4),
@@ -368,7 +377,6 @@ class _FilterTabs extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: const [
           Text('Buku Kas Mutasi', style: _FinanceText.sectionTitle),
-          Text('Update Otomatis Gateway', style: _FinanceText.smallMuted),
         ],
       ),
       const SizedBox(height: 8),

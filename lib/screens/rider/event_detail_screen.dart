@@ -332,7 +332,7 @@ class _PosterHeader extends StatelessWidget {
                       color: _StitchColors.primaryContainer,
                     ),
                     SizedBox(width: 4),
-                    Text('RESMI IMI', style: _StitchTextStyles.official),
+                    Text('RESMI DRAGHUB', style: _StitchTextStyles.official),
                   ],
                 ),
               ),
@@ -692,7 +692,7 @@ class _ScrutineeringCard extends StatelessWidget {
               Icon(Icons.fact_check, size: 20, color: _StitchColors.secondary),
               SizedBox(width: 4),
               Text(
-                'Scrutineering & Ketentuan IMI',
+                'Scrutineering & Ketentuan',
                 style: _StitchTextStyles.sectionTitle,
               ),
             ],
@@ -708,8 +708,8 @@ class _ScrutineeringCard extends StatelessWidget {
           const _RequirementRow(
             icon: Icons.shield,
             iconColor: _StitchColors.tertiary,
-            title: 'Ketentuan Resmi IMI',
-            description: 'Pembalap wajib memiliki KIS aktif, mengenakan helm full-face SNI/DOT, wearpack balap, dan sepatu pelindung.',
+            title: 'Ketentuan Keselamatan',
+            description: 'Pembalap wajib mengenakan helm full-face SNI/DOT, wearpack balap, dan sepatu pelindung.',
           ),
         ],
       ),

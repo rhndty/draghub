@@ -816,7 +816,17 @@ class _RankingPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sorted = [...results]
+    final validSorted = results
+        .where((result) => result.isEligibleForPodium)
+        .toList()
+      ..sort((a, b) {
+        final totalComparison = a.totalTime.compareTo(b.totalTime);
+        if (totalComparison != 0) return totalComparison;
+        return a.reactionTime.compareTo(b.reactionTime);
+      });
+    final excluded = results
+        .where((result) => !result.isEligibleForPodium)
+        .toList()
       ..sort((a, b) => a.totalTime.compareTo(b.totalTime));
     return _TimingPanel(
       child: Column(
@@ -824,51 +834,115 @@ class _RankingPanel extends StatelessWidget {
         children: [
           const Text('KLASEMEN SEMENTARA', style: _TimingText.section),
           const SizedBox(height: 8),
-          if (sorted.isEmpty)
+          if (results.isEmpty)
             const Text(
               'Belum ada hasil waktu tersimpan.',
               style: _TimingText.body,
             )
-          else
-            ...sorted.asMap().entries.map((entry) {
-              final result = entry.value;
-              final rider = riders
-                  .where((item) => item.registrationId == result.registrationId)
-                  .firstOrNull;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 7),
-                child: Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 15,
-                      backgroundColor: entry.key == 0
-                          ? _TimingColors.primary
-                          : _TimingColors.canvas,
-                      child: Text(
-                        '${entry.key + 1}',
-                        style: _TimingText.number.copyWith(
-                          color: entry.key == 0
-                              ? Colors.white
-                              : _TimingColors.onSurface,
+          else ...[
+            if (validSorted.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Text(
+                  'Belum ada hasil waktu VALID untuk kandidat podium.',
+                  style: _TimingText.body,
+                ),
+              )
+            else
+              ...validSorted.asMap().entries.map((entry) {
+                final result = entry.value;
+                final rider = riders
+                    .where((item) => item.registrationId == result.registrationId)
+                    .firstOrNull;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 7),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 15,
+                        backgroundColor: entry.key == 0
+                            ? _TimingColors.primary
+                            : _TimingColors.canvas,
+                        child: Text(
+                          '${entry.key + 1}',
+                          style: _TimingText.number.copyWith(
+                            color: entry.key == 0
+                                ? Colors.white
+                                : _TimingColors.onSurface,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${rider?.assignedStartNumber ?? '-'} • ${rider?.riderName ?? result.registrationId}',
-                        style: _TimingText.technical,
-                        overflow: TextOverflow.ellipsis,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${rider?.assignedStartNumber ?? '-'} • ${rider?.riderName ?? result.registrationId}',
+                          style: _TimingText.technical,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                    Text(
-                      '${result.totalTime.toStringAsFixed(3)}s',
-                      style: _TimingText.technical,
-                    ),
-                  ],
-                ),
-              );
-            }),
+                      Text(
+                        '${result.totalTime.toStringAsFixed(3)}s',
+                        style: _TimingText.technical,
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            if (excluded.isNotEmpty) ...[
+              const Divider(height: 16),
+              const Text(
+                'DISKUALIFIKASI BRAKET / PENALTI (TIDAK MASUK PODIUM)',
+                style: _TimingText.overline,
+              ),
+              const SizedBox(height: 6),
+              ...excluded.map((result) {
+                final rider = riders
+                    .where((item) => item.registrationId == result.registrationId)
+                    .firstOrNull;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 7),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _TimingColors.errorLight,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          result.status == RaceResultStatus.breakout
+                              ? 'BREAKOUT (DQ)'
+                              : result.status.value,
+                          style: _TimingText.status.copyWith(
+                            color: _TimingColors.error,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${rider?.assignedStartNumber ?? '-'} • ${rider?.riderName ?? result.registrationId}',
+                          style: _TimingText.body,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      Text(
+                        result.status == RaceResultStatus.dnf
+                            ? 'NO TIME'
+                            : '${result.totalTime.toStringAsFixed(3)}s',
+                        style: _TimingText.technical.copyWith(
+                          color: _TimingColors.error,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ],
         ],
       ),
     );

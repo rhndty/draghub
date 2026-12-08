@@ -122,8 +122,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     const _DividerLabel(),
                     const SizedBox(height: 16),
                     const _GoogleButton(),
-                    const SizedBox(height: 16),
-                    const _RegulationNotice(),
                     const SizedBox(height: 24),
                     _RegisterPrompt(
                       onPressed: () => Navigator.push(
@@ -260,11 +258,10 @@ class _LoginForm extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _LoginField(
-            label: 'Email atau Nomor Lisensi Balap',
-            trailingLabel: 'IMI / KIS VALID',
+            label: 'Email',
             controller: emailController,
-            hint: 'contoh: pembalap@draghub.id atau KIS-2025-091',
-            icon: Icons.badge,
+            hint: 'contoh: pembalap@draghub.id',
+            icon: Icons.email_outlined,
             keyboardType: TextInputType.emailAddress,
           ),
           const SizedBox(height: 16),
@@ -555,41 +552,6 @@ class _GoogleMarkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GoogleMarkPainter oldDelegate) => false;
-}
-
-class _RegulationNotice extends StatelessWidget {
-  const _RegulationNotice();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: _StitchColors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: const [
-          Padding(
-            padding: EdgeInsets.only(top: 2),
-            child: Icon(
-              Icons.verified_user,
-              size: 18,
-              color: _StitchColors.primary,
-            ),
-          ),
-          SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Akses paddock resmi diawasi regulasi Ikatan Motor Indonesia (IMI). Pastikan nomor kartu lisensi Anda masih aktif pada seri ini.',
-              style: _StitchTextStyles.bodySmall,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _RegisterPrompt extends StatelessWidget {

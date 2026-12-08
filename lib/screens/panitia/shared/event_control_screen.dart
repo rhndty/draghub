@@ -75,9 +75,7 @@ class _AuthorizationStrip extends StatelessWidget {
                   .snapshots(),
         builder: (context, snapshot) {
           final data = snapshot.data?.data();
-          final kta =
-              (data?['imiLicenseNumber'] ?? data?['ktaNumber'] ?? 'KTA-IMI: —')
-                  .toString();
+          final role = (data?['role'] ?? 'ketua').toString().toUpperCase();
           return Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
             decoration: BoxDecoration(
@@ -95,7 +93,7 @@ class _AuthorizationStrip extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  kta.startsWith('KTA') ? kta : 'KTA-IMI: $kta',
+                  'DRAGHUB • $role',
                   style: _KetuaText.technicalSmall,
                 ),
               ],
@@ -658,7 +656,7 @@ class _ReviewNote extends StatelessWidget {
               ),
               const SizedBox(height: 3),
               Text(
-                'Pastikan regulasi ${event.className.isEmpty ? 'kelas event' : event.className} sesuai panduan IMI dan kapasitas paddock telah dikonfirmasi sebelum event dirilis.',
+                'Pastikan regulasi ${event.className.isEmpty ? 'kelas event' : event.className} dan kapasitas paddock telah dikonfirmasi sebelum event dirilis.',
                 style: _KetuaText.bodySmall,
               ),
             ],
@@ -807,7 +805,7 @@ class _RegulationStrip extends StatelessWidget {
           child: _RegulationCell(
             label: 'Batas Piston',
             value: '${event.maxPistonDiameterMm.toStringAsFixed(1)} mm',
-            detail: 'Legal IMI',
+            detail: 'Batas Regulasi',
           ),
         ),
         const SizedBox(width: 5),

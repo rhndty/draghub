@@ -254,7 +254,7 @@ class _PaddockBar extends StatelessWidget {
               Text('SINYAL TELEMETRI SIRKUIT', style: _Text.mutedSmall),
               Text(
                 ongoingCount > 0
-                    ? 'Paddock Pusat IMI Aktif'
+                    ? 'Paddock Pusat Aktif'
                     : 'Paddock Siap Beroperasi',
                 style: _Text.status,
               ),
@@ -494,8 +494,8 @@ class _StatsGrid extends StatelessWidget {
           return _Kpi(
             icon: Icons.groups,
             value: '$count',
-            label: 'Pembalap & Mekanik',
-            detail: 'Lisensi Terverifikasi',
+            label: 'Pembalap',
+            detail: 'Anggota Terdaftar',
             color: _Colors.secondary,
             badge: 'ANGGOTA',
           );

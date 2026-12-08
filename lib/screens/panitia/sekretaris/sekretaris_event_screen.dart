@@ -485,7 +485,7 @@ class _RegulationPanel extends StatelessWidget {
           child: _RegulationCell(
             label: 'Batas Piston',
             value: '${event.maxPistonDiameterMm.toStringAsFixed(1)} mm',
-            detail: 'Legal IMI',
+            detail: 'Batas Regulasi',
           ),
         ),
         const SizedBox(width: 5),

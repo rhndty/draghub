@@ -19,10 +19,12 @@ class TicketScreen extends StatefulWidget {
 
 class _TicketScreenState extends State<TicketScreen> {
   final _registrationService = RegistrationService();
+  final _eventService = EventService();
   int _tab = 0;
 
-  bool _isActive(EventRegistrationModel registration) {
-    return registration.paymentStatus != PaymentStatus.rejected ||
+  bool _isActive(EventRegistrationModel registration, EventModel? event) {
+    if (event?.status == 'COMPLETED') return false;
+    return registration.paymentStatus != PaymentStatus.rejected &&
         registration.attendanceStatus != AttendanceStatus.absent;
   }
 
@@ -36,47 +38,66 @@ class _TicketScreenState extends State<TicketScreen> {
           children: [
             const _TicketHeader(),
             Expanded(
-              child: StreamBuilder<List<EventRegistrationModel>>(
-                stream: _registrationService.getMyRegistrationsStream(),
-                builder: (context, snapshot) {
-                  final registrations =
-                      snapshot.data ?? const <EventRegistrationModel>[];
-                  final activeCount = registrations.where(_isActive).length;
-                  final historyCount = registrations.length - activeCount;
-                  final filtered = registrations
-                      .where(
-                        (registration) => _tab == 0
-                            ? _isActive(registration)
-                            : !_isActive(registration),
-                      )
-                      .toList();
+              child: StreamBuilder<List<EventModel>>(
+                stream: _eventService.getEventsStream(),
+                builder: (context, eventSnapshot) {
+                  final eventsById = <String, EventModel>{
+                    for (final event in eventSnapshot.data ?? const <EventModel>[])
+                      event.eventId: event,
+                  };
+                  return StreamBuilder<List<EventRegistrationModel>>(
+                    stream: _registrationService.getMyRegistrationsStream(),
+                    builder: (context, snapshot) {
+                      final registrations =
+                          snapshot.data ?? const <EventRegistrationModel>[];
+                      final activeCount = registrations
+                          .where(
+                            (registration) => _isActive(
+                              registration,
+                              eventsById[registration.eventId],
+                            ),
+                          )
+                          .length;
+                      final historyCount = registrations.length - activeCount;
+                      final filtered = registrations.where((registration) {
+                        final active = _isActive(
+                          registration,
+                          eventsById[registration.eventId],
+                        );
+                        return _tab == 0 ? active : !active;
+                      }).toList();
 
-                  return Column(
-                    children: [
-                      _TicketTabs(
-                        selected: _tab,
-                        activeCount: activeCount,
-                        historyCount: historyCount,
-                        onChanged: (value) => setState(() => _tab = value),
-                      ),
-                      Expanded(
-                        child: filtered.isEmpty
-                            ? const _EmptyTickets()
-                            : ListView.builder(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  0,
-                                  16,
-                                  24,
-                                ),
-                                itemCount: filtered.length,
-                                itemBuilder: (context, index) =>
-                                    _TicketMemberName(
-                                      registration: filtered[index],
+                      return Column(
+                        children: [
+                          _TicketTabs(
+                            selected: _tab,
+                            activeCount: activeCount,
+                            historyCount: historyCount,
+                            onChanged: (value) => setState(() => _tab = value),
+                          ),
+                          Expanded(
+                            child: filtered.isEmpty
+                                ? _EmptyTickets(isHistory: _tab == 1)
+                                : ListView.builder(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      0,
+                                      16,
+                                      24,
                                     ),
-                              ),
-                      ),
-                    ],
+                                    itemCount: filtered.length,
+                                    itemBuilder: (context, index) {
+                                      final registration = filtered[index];
+                                      return _TicketMemberName(
+                                        registration: registration,
+                                        event: eventsById[registration.eventId],
+                                      );
+                                    },
+                                  ),
+                          ),
+                        ],
+                      );
+                    },
                   );
                 },
               ),
@@ -89,8 +110,9 @@ class _TicketScreenState extends State<TicketScreen> {
 }
 
 class _TicketMemberName extends StatelessWidget {
-  const _TicketMemberName({required this.registration});
+  const _TicketMemberName({required this.registration, this.event});
   final EventRegistrationModel registration;
+  final EventModel? event;
 
   @override
   Widget build(
@@ -108,7 +130,11 @@ class _TicketMemberName extends StatelessWidget {
           : storedName.isNotEmpty && storedName.toLowerCase() != 'pembalap'
           ? storedName
           : 'Anggota';
-      return _RegistrationTicket(registration: registration, memberName: name);
+      return _RegistrationTicket(
+        registration: registration,
+        event: event,
+        memberName: name,
+      );
     },
   );
 }
@@ -262,47 +288,58 @@ class _TabButton extends StatelessWidget {
 }
 
 class _RegistrationTicket extends StatelessWidget {
-  const _RegistrationTicket({required this.registration, this.memberName});
+  const _RegistrationTicket({
+    required this.registration,
+    this.event,
+    this.memberName,
+  });
 
   final EventRegistrationModel registration;
+  final EventModel? event;
   final String? memberName;
 
   @override
   Widget build(BuildContext context) {
+    if (event != null) {
+      return _buildTicket(event!);
+    }
     return FutureBuilder<EventModel?>(
       future: EventService().getEventById(registration.eventId),
       builder: (context, snapshot) {
-        final event = snapshot.data;
-        if (event == null) {
+        final loaded = snapshot.data;
+        if (loaded == null) {
           return const SizedBox.shrink();
         }
-
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 16),
-          child: Column(
-            children: [
-              if (registration.paymentStatus == PaymentStatus.pending)
-                _PendingTicket(
-                  registration: registration,
-                  event: event,
-                  memberName: memberName,
-                ),
-              if (registration.paymentStatus == PaymentStatus.rejected)
-                _RejectedTicket(
-                  registration: registration,
-                  event: event,
-                  memberName: memberName,
-                ),
-              if (registration.paymentStatus == PaymentStatus.paid)
-                _PaidTicket(
-                  registration: registration,
-                  event: event,
-                  memberName: memberName,
-                ),
-            ],
-          ),
-        );
+        return _buildTicket(loaded);
       },
+    );
+  }
+
+  Widget _buildTicket(EventModel resolvedEvent) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        children: [
+          if (registration.paymentStatus == PaymentStatus.pending)
+            _PendingTicket(
+              registration: registration,
+              event: resolvedEvent,
+              memberName: memberName,
+            ),
+          if (registration.paymentStatus == PaymentStatus.rejected)
+            _RejectedTicket(
+              registration: registration,
+              event: resolvedEvent,
+              memberName: memberName,
+            ),
+          if (registration.paymentStatus == PaymentStatus.paid)
+            _PaidTicket(
+              registration: registration,
+              event: resolvedEvent,
+              memberName: memberName,
+            ),
+        ],
+      ),
     );
   }
 }
@@ -328,6 +365,8 @@ class _PaidTicket extends StatelessWidget {
           eventTitle: event.title,
           eventLocation: event.location,
           eventDate: event.eventDate,
+          bracketSeconds: event.bracketSeconds,
+          isEventCompleted: event.status == 'COMPLETED',
           qrBuilder: (context, data) => _QrNetwork(data: data),
         ),
         if (registration.scrutineeringStatus !=
@@ -516,26 +555,34 @@ class _StatusTicketCard extends StatelessWidget {
 }
 
 class _EmptyTickets extends StatelessWidget {
-  const _EmptyTickets();
+  const _EmptyTickets({this.isHistory = false});
+
+  final bool isHistory;
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
-        padding: EdgeInsets.all(32),
+        padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.confirmation_number,
+              isHistory ? Icons.history : Icons.confirmation_number,
               size: 48,
               color: _TicketColors.muted,
             ),
-            SizedBox(height: 12),
-            Text('Belum ada tiket event', style: _TicketText.cardTitle),
-            SizedBox(height: 4),
+            const SizedBox(height: 12),
             Text(
-              'Tiket pendaftaranmu akan muncul di sini.',
+              isHistory ? 'Belum ada riwayat balap' : 'Belum ada tiket aktif',
+              style: _TicketText.cardTitle,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              isHistory
+                  ? 'Tiket dari event yang sudah selesai akan muncul di sini.'
+                  : 'Tiket pendaftaranmu akan muncul di sini.',
+              textAlign: TextAlign.center,
               style: _TicketText.bodySmall,
             ),
           ],

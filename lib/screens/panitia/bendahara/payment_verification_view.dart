@@ -48,9 +48,13 @@ class _TabPembayaranViewState extends State<TabPembayaranView> {
             ),
             const SizedBox(height: 8),
             Expanded(
-              child:
-                  snapshot.connectionState == ConnectionState.waiting &&
-                      snapshot.data == null
+              child: snapshot.hasError
+                  ? _PaymentErrorState(
+                      message: snapshot.error.toString(),
+                      onRetry: () => setState(() {}),
+                    )
+                  : snapshot.connectionState == ConnectionState.waiting &&
+                        snapshot.data == null
                   ? const Center(child: CircularProgressIndicator())
                   : items.isEmpty
                   ? const _PaymentEmptyState()
@@ -265,7 +269,7 @@ class _StatusTabs extends StatelessWidget {
   }
 }
 
-class _PaymentQueueCard extends StatelessWidget {
+class _PaymentQueueCard extends StatefulWidget {
   const _PaymentQueueCard({
     required this.data,
     required this.status,
@@ -276,12 +280,22 @@ class _PaymentQueueCard extends StatelessWidget {
   final String status;
   final bool priority;
 
+  @override
+  State<_PaymentQueueCard> createState() => _PaymentQueueCardState();
+}
+
+class _PaymentQueueCardState extends State<_PaymentQueueCard> {
+  bool _processing = false;
+
   bool get _canAct =>
-      status == 'PENDING' &&
-      data['eventStatus']?.toString().toUpperCase() == 'PUBLISHED';
+      widget.status == 'PENDING' &&
+      widget.data['eventStatus']?.toString().toUpperCase() == 'PUBLISHED';
 
   @override
   Widget build(BuildContext context) {
+    final data = widget.data;
+    final status = widget.status;
+    final priority = widget.priority;
     final registrationId = data['registrationId']?.toString() ?? '-';
     final memberName = data['memberName']?.toString().trim().isNotEmpty == true
         ? data['memberName'].toString()
@@ -400,7 +414,7 @@ class _PaymentQueueCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => _reject(context),
+                    onPressed: _processing ? null : () => _reject(context),
                     icon: const Icon(Icons.close),
                     label: const Text('Tolak'),
                     style: OutlinedButton.styleFrom(
@@ -412,10 +426,23 @@ class _PaymentQueueCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: ElevatedButton.icon(
-                    onPressed: () => _verify(context),
-                    icon: const Icon(Icons.verified),
+                    onPressed: _processing ? null : () => _verify(context),
+                    icon: _processing
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Icon(Icons.verified),
                     label: Text(
-                      priority ? 'Verifikasi Sekarang' : 'Verifikasi',
+                      _processing
+                          ? 'Memproses...'
+                          : priority
+                          ? 'Verifikasi Sekarang'
+                          : 'Verifikasi',
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: _FinanceColors.tertiary,
@@ -439,16 +466,17 @@ class _PaymentQueueCard extends StatelessWidget {
   }
 
   Future<void> _verify(BuildContext context) async {
+    setState(() => _processing = true);
     try {
       final number = await KasService().verifyPaymentManual(
-        registrationId: data['registrationId'].toString(),
-        eventId: data['eventId'].toString(),
+        registrationId: widget.data['registrationId'].toString(),
+        eventId: widget.data['eventId'].toString(),
       );
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Lunas. Nomor balap #${number.toString().padLeft(3, '0')} diterbitkan.',
+              'Lunas. Nomor balap #${number.toString().padLeft(3, '0')} diterbitkan dan kas tercatat.',
             ),
           ),
         );
@@ -457,55 +485,138 @@ class _PaymentQueueCard extends StatelessWidget {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(error.toString()),
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
             backgroundColor: _FinanceColors.error,
           ),
         );
       }
+    } finally {
+      if (mounted) setState(() => _processing = false);
     }
   }
 
   Future<void> _reject(BuildContext context) async {
-    final controller = TextEditingController();
     final reason = await showDialog<String>(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Alasan Penolakan'),
-        content: TextField(
-          controller: controller,
-          maxLines: 3,
-          decoration: const InputDecoration(hintText: 'Tulis alasan wajib...'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Batal'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('Tolak'),
-          ),
-        ],
-      ),
+      builder: (_) => const _RejectReasonDialog(),
     );
     if (reason == null || reason.isEmpty) return;
+    setState(() => _processing = true);
     try {
       await KasService().rejectPaymentManual(
-        registrationId: data['registrationId'].toString(),
-        eventId: data['eventId']?.toString(),
+        registrationId: widget.data['registrationId'].toString(),
+        eventId: widget.data['eventId']?.toString(),
         rejectionReason: reason,
       );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Bukti pembayaran ditolak dengan alasan resmi.'),
+          ),
+        );
+      }
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(error.toString()),
+            content: Text(error.toString().replaceFirst('Exception: ', '')),
             backgroundColor: _FinanceColors.error,
           ),
         );
       }
+    } finally {
+      if (mounted) setState(() => _processing = false);
     }
   }
+}
+
+class _RejectReasonDialog extends StatefulWidget {
+  const _RejectReasonDialog();
+
+  @override
+  State<_RejectReasonDialog> createState() => _RejectReasonDialogState();
+}
+
+class _RejectReasonDialogState extends State<_RejectReasonDialog> {
+  final _controller = TextEditingController();
+  bool _emptyError = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Alasan Penolakan'),
+      content: TextField(
+        controller: _controller,
+        maxLines: 3,
+        onChanged: (_) {
+          if (_emptyError) setState(() => _emptyError = false);
+        },
+        decoration: InputDecoration(
+          hintText: 'Tulis alasan wajib...',
+          errorText: _emptyError ? 'Alasan penolakan wajib diisi.' : null,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final value = _controller.text.trim();
+            if (value.isEmpty) {
+              setState(() => _emptyError = true);
+              return;
+            }
+            Navigator.pop(context, value);
+          },
+          child: const Text('Tolak'),
+        ),
+      ],
+    );
+  }
+}
+
+class _PaymentErrorState extends StatelessWidget {
+  const _PaymentErrorState({required this.message, required this.onRetry});
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.error_outline, color: _FinanceColors.error, size: 40),
+          const SizedBox(height: 8),
+          const Text(
+            'Gagal memuat antrean pembayaran',
+            style: _FinanceText.sectionTitle,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: _FinanceText.bodySmall,
+          ),
+          const SizedBox(height: 10),
+          TextButton.icon(
+            onPressed: onRetry,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Coba Lagi'),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _PaymentEmptyState extends StatelessWidget {

@@ -245,7 +245,7 @@ class _FormHeader extends StatelessWidget {
         const Text('Daftar Akun Anggota', style: _StitchTextStyles.headline),
         const SizedBox(height: 4),
         const Text(
-          'Bergabunglah dengan ribuan pembalap, mekanik, dan tim drag resmi di Indonesia.',
+          'Bergabunglah dengan ribuan pembalap dan tim drag resmi di Indonesia.',
           style: _StitchTextStyles.bodyMedium,
         ),
       ],
@@ -284,7 +284,7 @@ class _RegistrationForm extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _RegisterField(
-          label: 'Nama Lengkap (Sesuai KTP / KIS)',
+          label: 'Nama Lengkap',
           controller: nameController,
           hint: 'cth. Dimas Pratama Wijaya',
           icon: Icons.person,
@@ -341,7 +341,7 @@ class _RegistrationForm extends StatelessWidget {
                     children: [
                       TextSpan(text: 'Saya menyetujui '),
                       TextSpan(
-                        text: 'Regulasi Teknis IMI',
+                        text: 'Regulasi Teknis Balap',
                         style: _StitchTextStyles.underlinedPrimary,
                       ),
                       TextSpan(text: ' & '),
@@ -606,7 +606,7 @@ class _PaddockSafetyBadge extends StatelessWidget {
                 ),
                 SizedBox(height: 2),
                 Text(
-                  'Nomor start dan lisensi KIS tersinkronisasi langsung saat scrutineering balap.',
+                  'Nomor start dan data kendaraan tersinkronisasi langsung saat scrutineering balap.',
                   style: _StitchTextStyles.bodySmall,
                 ),
               ],

@@ -665,7 +665,7 @@ class _LocationField extends StatelessWidget {
         TextField(
           controller: controller,
           decoration: _decoration(
-            hint: 'Pilih atau ketik sirkuit resmi IMI',
+            hint: 'Pilih atau ketik lokasi sirkuit balap',
             icon: Icons.location_on,
           ),
         ),
@@ -689,7 +689,7 @@ class _LocationField extends StatelessWidget {
                   ),
                   SizedBox(width: 4),
                   Text(
-                    'Homologasi IMI Jatim Terverifikasi',
+                    'Sirkuit Terverifikasi',
                     style: _DraftText.helper,
                   ),
                 ],
@@ -894,7 +894,7 @@ class _RegulationCard extends StatelessWidget {
                 children: const [
                   Text('Braket Waktu Target *', style: _DraftText.labelTitle),
                   Text(
-                    'Indeks waktu resmi IMI',
+                    'Indeks waktu resmi',
                     style: _DraftText.smallSecondary,
                   ),
                 ],

@@ -2,11 +2,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../../models/event_model.dart';
-import '../../../models/event_registration_model.dart';
 import '../../../models/user_model.dart';
 import '../../../services/event_service.dart';
 import '../../../services/kas_service.dart';
-import '../../../services/registration_service.dart';
 import '../../../theme/app_theme.dart';
 import '../../../widgets/drag_hub_bottom_nav.dart';
 import '../../../widgets/drag_hub_role_header.dart';
@@ -74,7 +72,7 @@ class _BendaharaPortalScreenState extends State<BendaharaPortalScreen> {
   String get _headerSubtitle => switch (_index) {
     0 => 'DRAGHUB FINANCE CONTROL',
     1 => 'VERIFIKASI TRANSFER & TERBITKAN NOMOR START',
-    2 => 'BUKU KAS KOMUNITAS READ-ONLY',
+    2 => 'BUKU KAS & MUTASI KOMUNITAS',
     3 => 'LAPORAN KEUANGAN KOMUNITAS',
     _ => 'KONFIGURASI VIRTUAL ACCOUNT & QRIS',
   };
@@ -118,32 +116,14 @@ class _Dashboard extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         StreamBuilder<List<Map<String, dynamic>>>(
-          stream: RegistrationService().getMyRegistrationsStream().map(
-            (registrations) => registrations
-                .where(
-                  (registration) =>
-                      registration.paymentStatus == PaymentStatus.pending,
-                )
-                .map(
-                  (registration) => <String, dynamic>{
-                    'registrationId': registration.registrationId,
-                  },
-                )
-                .toList(),
-          ),
-          builder: (context, registrationSnapshot) =>
-              StreamBuilder<List<Map<String, dynamic>>>(
-                stream: kasService.getRegistrationsByPaymentStatusStream(
-                  'PENDING',
-                ),
-                builder: (context, pendingSnapshot) {
-                  final pendingCount = pendingSnapshot.data?.length ?? 0;
-                  return _StitchPendingBanner(
-                    count: pendingCount,
-                    onTap: onOpenQueue,
-                  );
-                },
-              ),
+          stream: kasService.getRegistrationsByPaymentStatusStream('PENDING'),
+          builder: (context, pendingSnapshot) {
+            final pendingCount = pendingSnapshot.data?.length ?? 0;
+            return _StitchPendingBanner(
+              count: pendingCount,
+              onTap: onOpenQueue,
+            );
+          },
         ),
         const SizedBox(height: 12),
         const _StitchRulesBanner(),
@@ -173,13 +153,13 @@ class _FinanceSyncStrip extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('SINKRONISASI REALTIME', style: _FinanceText.overlineGreen),
-              Text('BCA Virtual & Mutasi Terhubung', style: _FinanceText.label),
+              Text('Pembukuan & QRIS Terhubung', style: _FinanceText.label),
             ],
           ),
         ),
         Icon(Icons.verified_user, size: 16, color: _FinanceColors.tertiary),
         SizedBox(width: 4),
-        Text('IMI SYNC', style: _FinanceText.smallBold),
+        Text('KAS AKTIF', style: _FinanceText.smallBold),
       ],
     ),
   );
@@ -516,7 +496,7 @@ class _ReportView extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           const Text(
-            'Hendra Wijaya (Bendahara) • IMI-JAWATIMUR-2025',
+            'Bendahara Komunitas • DragHub Indonesia',
             textAlign: TextAlign.center,
             style: _FinanceText.smallMuted,
           ),

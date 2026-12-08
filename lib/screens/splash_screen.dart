@@ -21,7 +21,7 @@ class _SplashScreenState extends State<SplashScreen>
   static const _checkpoints = <({double progress, String status})>[
     (progress: 0.35, status: 'Memuat sistem pitlane & data telemetri...'),
     (progress: 0.68, status: 'Kalibrasi sensor gerbang start 60ft...'),
-    (progress: 0.92, status: 'Sinkronisasi timekeeper IMI...'),
+    (progress: 0.92, status: 'Sinkronisasi timekeeper sirkuit...'),
     (progress: 1, status: 'Sistem siap di lintasan balap.'),
   ];
 
@@ -284,7 +284,7 @@ class _CenterStage extends StatelessWidget {
               ),
               SizedBox(width: 4),
               Text(
-                'IMI SANCTIONED PITLANE • V2.4',
+                'DRAGHUB OFFICIAL PITLANE • V2.4',
                 style: _StitchTextStyles.badge,
               ),
             ],

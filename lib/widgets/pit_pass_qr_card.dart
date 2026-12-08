@@ -12,6 +12,8 @@ class PitPassQrCard extends StatelessWidget {
     this.eventTitle,
     this.eventLocation,
     this.eventDate,
+    this.bracketSeconds,
+    this.isEventCompleted = false,
     this.memberName,
     this.qrBuilder,
   });
@@ -20,6 +22,8 @@ class PitPassQrCard extends StatelessWidget {
   final String? eventTitle;
   final String? eventLocation;
   final DateTime? eventDate;
+  final double? bracketSeconds;
+  final bool isEventCompleted;
   final String? memberName;
   final Widget Function(BuildContext context, String data)? qrBuilder;
 
@@ -29,8 +33,10 @@ class PitPassQrCard extends StatelessWidget {
   }
 
   bool get _hasQr =>
+      !isEventCompleted &&
       registration.paymentStatus == PaymentStatus.paid &&
-      registration.assignedStartNumber != null;
+      registration.assignedStartNumber != null &&
+      registration.attendanceStatus != AttendanceStatus.absent;
 
   @override
   Widget build(BuildContext context) {
@@ -108,6 +114,7 @@ class PitPassQrCard extends StatelessWidget {
                   registration: registration,
                   eventLocation: eventLocation,
                   eventDate: eventDate,
+                  bracketSeconds: bracketSeconds,
                 ),
                 const SizedBox(height: 12),
                 Wrap(
@@ -127,9 +134,20 @@ class PitPassQrCard extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             child: Column(
               children: [
-                _AttendanceStatus(absent: isAbsent, active: _hasQr),
+                _AttendanceStatus(
+                  absent: isAbsent,
+                  active: _hasQr,
+                  completed: isEventCompleted,
+                  checkedIn:
+                      registration.attendanceStatus == AttendanceStatus.present,
+                ),
                 const SizedBox(height: 12),
-                if (_hasQr) ...[
+                if (isEventCompleted)
+                  const _TicketNotice(
+                    text:
+                        'Event telah selesai. Barcode Pit-Pass sudah tidak aktif dan tidak dapat digunakan lagi.',
+                  )
+                else if (_hasQr) ...[
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -154,8 +172,10 @@ class PitPassQrCard extends StatelessWidget {
                     style: _TicketText.bodySmall,
                   ),
                 ] else
-                  const _TicketNotice(
-                    text: 'Nomor start dan QR kehadiran tersedia setelah pembayaran terverifikasi lunas.',
+                  _TicketNotice(
+                    text: isAbsent
+                        ? 'Pendaftaran dicoret karena tidak hadir saat absensi ditutup. Barcode tidak berlaku.'
+                        : 'Nomor start dan QR kehadiran tersedia setelah pembayaran terverifikasi lunas.',
                   ),
               ],
             ),
@@ -216,14 +236,19 @@ class _TicketSpecs extends StatelessWidget {
     required this.registration,
     required this.eventLocation,
     required this.eventDate,
+    this.bracketSeconds,
   });
 
   final EventRegistrationModel registration;
   final String? eventLocation;
   final DateTime? eventDate;
+  final double? bracketSeconds;
 
   @override
   Widget build(BuildContext context) {
+    final bracketText = bracketSeconds == null
+        ? ''
+        : ' • Braket ${bracketSeconds!.toStringAsFixed(bracketSeconds! == bracketSeconds!.roundToDouble() ? 0 : 1)} Detik';
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -237,7 +262,7 @@ class _TicketSpecs extends StatelessWidget {
               Expanded(
                 child: _Spec(
                   label: 'KELAS BALAP',
-                  value: '${registration.vehicleType} • Braket 7 Detik',
+                  value: '${registration.vehicleType}$bracketText',
                   technical: true,
                 ),
               ),
@@ -310,18 +335,36 @@ class _Spec extends StatelessWidget {
 }
 
 class _AttendanceStatus extends StatelessWidget {
-  const _AttendanceStatus({required this.absent, required this.active});
+  const _AttendanceStatus({
+    required this.absent,
+    required this.active,
+    this.completed = false,
+    this.checkedIn = false,
+  });
 
   final bool absent;
   final bool active;
+  final bool completed;
+  final bool checkedIn;
 
   @override
   Widget build(BuildContext context) {
-    final color = absent
+    final color = completed
+        ? _TicketColors.surfaceLow
+        : absent
         ? _TicketColors.rejectedLight
         : _TicketColors.tertiaryFixed;
-    final text = absent
+    final iconColor = completed
+        ? _TicketColors.muted
+        : absent
+        ? _TicketColors.rejected
+        : _TicketColors.tertiary;
+    final text = completed
+        ? 'EVENT SELESAI • BARCODE NONAKTIF'
+        : absent
         ? 'TIDAK HADIR'
+        : checkedIn
+        ? 'STATUS: SUDAH CHECK-IN'
         : active
         ? 'STATUS: BELUM CHECK-IN (BERLAKU)'
         : 'MENUNGGU PEMBAYARAN';
@@ -335,9 +378,13 @@ class _AttendanceStatus extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            absent ? Icons.cancel : Icons.circle,
-            size: 10,
-            color: absent ? _TicketColors.rejected : _TicketColors.tertiary,
+            completed
+                ? Icons.lock_clock
+                : absent
+                ? Icons.cancel
+                : Icons.circle,
+            size: 12,
+            color: iconColor,
           ),
           const SizedBox(width: 6),
           Text(text, style: _TicketText.status),

@@ -328,37 +328,8 @@ class _LocationRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      mainAxisAlignment: MainAxisAlignment.end,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          decoration: BoxDecoration(
-            color: _StitchColors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(999),
-            boxShadow: const [_StitchShadows.small],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: const [
-              Icon(
-                Icons.location_on,
-                size: 18,
-                color: _StitchColors.primaryContainer,
-              ),
-              SizedBox(width: 4),
-              Text(
-                'Bekasi • Sirkuit Sentul',
-                style: _StitchTextStyles.labelMedium,
-              ),
-              SizedBox(width: 4),
-              Icon(
-                Icons.expand_more,
-                size: 16,
-                color: _StitchColors.onSurfaceVariant,
-              ),
-            ],
-          ),
-        ),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(

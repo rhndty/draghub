@@ -151,7 +151,7 @@ class _StatusTracker extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'HASIL RESMI TERVERIFIKASI IMI',
+                  'HASIL RESMI TERVERIFIKASI',
                   style: _ScrutText.smallGreen,
                 ),
                 const SizedBox(height: 2),
@@ -886,7 +886,8 @@ class _Notice extends StatelessWidget {
 String _decimal(double value) => value.toStringAsFixed(1).replaceAll('.', ',');
 
 String _excludedDescription(String status) => switch (status) {
-  'BREAKOUT' => 'Hasil lebih cepat dari batas braket.',
+  'BREAKOUT' =>
+    'Waktu lebih cepat dari batas braket — didiskualifikasi dan tidak masuk podium.',
   'JUMP_START' => 'False start dari sensor start gate.',
   _ => 'Peserta tidak menyelesaikan lintasan.',
 };

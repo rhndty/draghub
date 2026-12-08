@@ -22,15 +22,27 @@ class _RegisterEventScreenState extends State<RegisterEventScreen> {
   final _registrationService = RegistrationService();
   MotorcycleModel? _selectedBike;
 
-  late final Future<List<MotorcycleModel>> _eligibleBikesFuture;
+  late Future<List<MotorcycleModel>> _bikesFuture;
 
   @override
   void initState() {
     super.initState();
-    _eligibleBikesFuture = _motorcycleService.getEligibleBikesForEvent(
-      vehicleType: widget.event.vehicleType,
-      maxPistonDiameterMm: widget.event.maxPistonDiameterMm,
-    );
+    _bikesFuture = _loadBikes();
+  }
+
+  Future<List<MotorcycleModel>> _loadBikes() async {
+    final bikes = await _motorcycleService.getMyMotorcycles();
+    bikes.sort((a, b) {
+      final aEligible = _isEligible(a) ? 0 : 1;
+      final bEligible = _isEligible(b) ? 0 : 1;
+      return aEligible.compareTo(bEligible);
+    });
+    return bikes;
+  }
+
+  bool _isEligible(MotorcycleModel bike) {
+    return bike.vehicleType.value == widget.event.vehicleType &&
+        bike.pistonDiameterMm <= widget.event.maxPistonDiameterMm;
   }
 
   @override
@@ -44,11 +56,12 @@ class _RegisterEventScreenState extends State<RegisterEventScreen> {
             _RegisterTopBar(onBack: () => Navigator.of(context).maybePop()),
             Expanded(
               child: FutureBuilder<List<MotorcycleModel>>(
-                future: _eligibleBikesFuture,
+                future: _bikesFuture,
                 builder: (context, bikeSnapshot) {
                   final bikes = bikeSnapshot.data ?? const <MotorcycleModel>[];
                   final selectedStillEligible = bikes.any(
-                    (bike) => bike.bikeId == _selectedBike?.bikeId,
+                    (bike) =>
+                        bike.bikeId == _selectedBike?.bikeId && _isEligible(bike),
                   );
                   final selectedBike = selectedStillEligible
                       ? _selectedBike
@@ -73,22 +86,40 @@ class _RegisterEventScreenState extends State<RegisterEventScreen> {
                               child: Center(child: CircularProgressIndicator()),
                             )
                           else if (bikeSnapshot.hasError)
-                            _LoadError(onRetry: () => setState(() {}))
+                            _LoadError(
+                              onRetry: () => setState(() {
+                                _bikesFuture = _loadBikes();
+                              }),
+                            )
                           else if (bikes.isEmpty)
                             const _NoEligibleBikes()
                           else
-                            ...bikes.map(
-                              (bike) => Padding(
+                            ...bikes.map((bike) {
+                              final eligible = _isEligible(bike);
+                              return Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
                                 child: _MotorcycleCard(
                                   bike: bike,
                                   event: widget.event,
                                   selected: selectedBike?.bikeId == bike.bikeId,
-                                  onTap: () =>
-                                      setState(() => _selectedBike = bike),
+                                  onTap: () {
+                                    if (!eligible) {
+                                      final overSpec =
+                                          bike.pistonDiameterMm >
+                                          widget.event.maxPistonDiameterMm;
+                                      final msg = overSpec
+                                          ? 'Motor Over Spec (${_decimal(bike.pistonDiameterMm)} mm > batas ${_decimal(widget.event.maxPistonDiameterMm)} mm).'
+                                          : 'Tipe transmisi motor tidak sesuai kelas ${_vehicleLabel(widget.event.vehicleType)}.';
+                                      ScaffoldMessenger.of(context).showSnackBar(
+                                        SnackBar(content: Text(msg)),
+                                      );
+                                      return;
+                                    }
+                                    setState(() => _selectedBike = bike);
+                                  },
                                 ),
-                              ),
-                            ),
+                              );
+                            }),
                           const SizedBox(height: 8),
                           const _PolicyCallout(),
                           if (hasRegistration) ...[
@@ -107,7 +138,7 @@ class _RegisterEventScreenState extends State<RegisterEventScreen> {
         ),
       ),
       bottomNavigationBar: FutureBuilder<List<MotorcycleModel>>(
-        future: _eligibleBikesFuture,
+        future: _bikesFuture,
         builder: (context, bikeSnapshot) {
           return StreamBuilder<EventRegistrationModel?>(
             stream: _registrationService.getMyRegistrationForEventStream(
@@ -229,7 +260,7 @@ class _EventSummary extends StatelessWidget {
                     ),
                     SizedBox(width: 4),
                     Text(
-                      'SERI RESMI IMI 2025',
+                      'EVENT RESMI DRAGHUB',
                       style: _StitchTextStyles.officialBadge,
                     ),
                   ],
@@ -395,109 +426,118 @@ class _MotorcycleCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bikeName = '${bike.brand} ${bike.modelName}';
-    final legal =
-        bike.pistonDiameterMm <= event.maxPistonDiameterMm &&
-        bike.vehicleType.value == event.vehicleType;
+    final sameType = bike.vehicleType.value == event.vehicleType;
+    final overSpec = bike.pistonDiameterMm > event.maxPistonDiameterMm;
+    final legal = sameType && !overSpec;
 
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: _StitchColors.surfaceContainerLowest,
-            gradient: selected
-                ? const LinearGradient(
-                    begin: Alignment.centerLeft,
-                    end: Alignment.centerRight,
-                    colors: [Color(0x33FFDADA), Colors.white],
-                  )
-                : null,
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              selected ? _StitchShadows.selected : _StitchShadows.small,
-            ],
-          ),
-          child: Column(
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _MotorcycleImage(bike: bike),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                bikeName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: _StitchTextStyles.motorcycleTitle,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            _RadioIndicator(selected: selected),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Tipe: ${_vehicleLabel(bike.vehicleType.value)} • Piston ${_decimal(bike.pistonDiameterMm)} mm',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: _StitchTextStyles.bodySmall,
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              'Piston: ${_decimal(bike.pistonDiameterMm)} mm',
-                              style: selected
-                                  ? _StitchTextStyles.technicalPrimary
-                                  : _StitchTextStyles.technical,
-                            ),
-                            _LegalPill(legal: legal),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: _StitchColors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
+    return Opacity(
+      opacity: legal ? 1 : 0.72,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: _StitchColors.surfaceContainerLowest,
+              gradient: selected
+                  ? const LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [Color(0x33FFDADA), Colors.white],
+                    )
+                  : null,
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                selected ? _StitchShadows.selected : _StitchShadows.small,
+              ],
+            ),
+            child: Column(
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    _MotorcycleImage(bike: bike),
+                    const SizedBox(width: 12),
                     Expanded(
-                      child: _BikeDetail(
-                        label: 'Tipe Kendaraan',
-                        value: _vehicleLabel(bike.vehicleType.value),
-                      ),
-                    ),
-                    Expanded(
-                      child: _BikeDetail(
-                        label: 'Nomor Rangka/Mesin',
-                        value: bike.bikeId,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  bikeName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: _StitchTextStyles.motorcycleTitle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              if (legal) _RadioIndicator(selected: selected),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Tipe: ${_vehicleLabel(bike.vehicleType.value)} • Piston ${_decimal(bike.pistonDiameterMm)} mm',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: _StitchTextStyles.bodySmall,
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                'Piston: ${_decimal(bike.pistonDiameterMm)} mm',
+                                style: selected
+                                    ? _StitchTextStyles.technicalPrimary
+                                    : _StitchTextStyles.technical,
+                              ),
+                              _LegalPill(
+                                legal: legal,
+                                overSpec: overSpec,
+                                sameType: sameType,
+                                maxPistonMm: event.maxPistonDiameterMm,
+                                actualPistonMm: bike.pistonDiameterMm,
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: _StitchColors.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _BikeDetail(
+                          label: 'Tipe Kendaraan',
+                          value: _vehicleLabel(bike.vehicleType.value),
+                        ),
+                      ),
+                      Expanded(
+                        child: _BikeDetail(
+                          label: 'Nomor Rangka/Mesin',
+                          value: bike.bikeId,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -575,30 +615,52 @@ class _RadioIndicator extends StatelessWidget {
 }
 
 class _LegalPill extends StatelessWidget {
-  const _LegalPill({required this.legal});
+  const _LegalPill({
+    required this.legal,
+    required this.overSpec,
+    required this.sameType,
+    required this.maxPistonMm,
+    required this.actualPistonMm,
+  });
 
   final bool legal;
+  final bool overSpec;
+  final bool sameType;
+  final double maxPistonMm;
+  final double actualPistonMm;
 
   @override
   Widget build(BuildContext context) {
+    final background = legal
+        ? _StitchColors.tertiaryFixed
+        : const Color(0xFFFFDAD6);
+    final foreground = legal
+        ? _StitchColors.onTertiaryFixed
+        : const Color(0xFF93000A);
+    final label = legal
+        ? '≤${_decimal(maxPistonMm)}mm Legal'
+        : overSpec
+        ? 'Over Spec (+${_decimal(actualPistonMm - maxPistonMm)}mm)'
+        : 'Transmisi Tidak Sesuai';
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
       decoration: BoxDecoration(
-        color: _StitchColors.tertiaryFixed,
+        color: background,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
-            Icons.check,
+          Icon(
+            legal ? Icons.check : Icons.warning_amber_rounded,
             size: 10,
-            color: _StitchColors.onTertiaryFixed,
+            color: foreground,
           ),
           const SizedBox(width: 2),
           Text(
-            legal ? '≤${_decimal(63.0)}mm Legal' : 'Tidak memenuhi syarat',
-            style: _StitchTextStyles.legalBadge,
+            label,
+            style: _StitchTextStyles.legalBadge.copyWith(color: foreground),
           ),
         ],
       ),

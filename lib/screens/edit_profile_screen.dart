@@ -196,7 +196,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                           subtitle: 'Informasi resmi pada heat table dan scrutineering',
                           children: [
                             _Field(
-                              label: 'NAMA LENGKAP (SESUAI KTP/KIS)',
+                              label: 'NAMA LENGKAP',
                               controller: _fullName,
                               icon: Icons.person_outline,
                               requiredField: true,
@@ -214,7 +214,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                               icon: Icons.groups_outlined,
                             ),
                             _Field(
-                              label: 'KOTA ASAL / PENGCAB IMI',
+                              label: 'KOTA ASAL',
                               controller: _city,
                               icon: Icons.location_on_outlined,
                             ),
@@ -235,7 +235,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                         const SizedBox(height: 12),
                         _SectionCard(
                           icon: Icons.medical_services_outlined,
-                          title: 'Lisensi & Keselamatan Medis',
+                          title: 'Keselamatan Medis',
                           subtitle:
                               'Data darurat yang membantu petugas paddock',
                           badge: 'PRIORITAS',

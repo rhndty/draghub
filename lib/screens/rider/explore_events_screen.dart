@@ -397,7 +397,7 @@ class _ResultSummary extends StatelessWidget {
             children: const [
               Icon(Icons.verified, size: 14, color: _ExploreColors.primary),
               SizedBox(width: 4),
-              Text('Terdaftar IMI', style: _ExploreTextStyles.verified),
+              Text('Event Terverifikasi', style: _ExploreTextStyles.verified),
             ],
           ),
         ],

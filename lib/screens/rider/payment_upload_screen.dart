@@ -61,8 +61,11 @@ class _PaymentUploadScreenState extends State<PaymentUploadScreen> {
     }
   }
 
-  Future<void> _copyAccount() async {
-    await Clipboard.setData(const ClipboardData(text: _virtualAccount));
+  Future<void> _copyAccount(String virtualAccount) async {
+    final target = virtualAccount.trim().isEmpty
+        ? _virtualAccount
+        : virtualAccount.trim();
+    await Clipboard.setData(ClipboardData(text: target));
     if (!mounted) return;
     setState(() => _copied = true);
     _showMessage('Nomor rekening berhasil disalin.');
@@ -162,12 +165,16 @@ class _PaymentUploadScreenState extends State<PaymentUploadScreen> {
                   const SizedBox(height: 12),
                   StreamBuilder<PaymentConfigModel>(
                     stream: PaymentConfigService().getConfigStream(),
-                    builder: (context, configSnapshot) => _PaymentInstructions(
-                      event: widget.event,
-                      config: configSnapshot.data ?? const PaymentConfigModel(),
-                      copied: _copied,
-                      onCopy: _copyAccount,
-                    ),
+                    builder: (context, configSnapshot) {
+                      final config =
+                          configSnapshot.data ?? const PaymentConfigModel();
+                      return _PaymentInstructions(
+                        event: widget.event,
+                        config: config,
+                        copied: _copied,
+                        onCopy: () => _copyAccount(config.virtualAccount),
+                      );
+                    },
                   ),
                   const SizedBox(height: 12),
                   _ProofUploadCard(
@@ -427,7 +434,7 @@ class _PaymentInstructions extends StatelessWidget {
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: const Text(
-                        'OTOMATIS',
+                        'MANUAL',
                         style: _PaymentTextStyles.automatic,
                       ),
                     ),

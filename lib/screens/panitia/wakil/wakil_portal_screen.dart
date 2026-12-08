@@ -192,7 +192,7 @@ class _WakilStatusBar extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('RACE OPERATIONS CONTROL', style: _WakilText.overline),
-              Text('Paddock Pusat IMI Aktif', style: _WakilText.status),
+              Text('Paddock Pusat Aktif', style: _WakilText.status),
             ],
           ),
         ),

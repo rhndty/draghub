@@ -1,14 +1,17 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/event_model.dart';
 import '../models/event_registration_model.dart';
+import '../models/race_result_model.dart';
 import '../services/event_service.dart';
 import '../services/registration_service.dart';
+import '../services/telemetry_service.dart';
 import '../theme/app_theme.dart';
 import 'edit_profile_screen.dart';
-import 'rider/garage_screen.dart';
+import 'rider/scrut_result_screen.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
@@ -39,62 +42,91 @@ class ProfileScreen extends StatelessWidget {
                 builder: (context, profileSnapshot) {
                   final profile =
                       profileSnapshot.data?.data() ?? const <String, dynamic>{};
-                  return StreamBuilder<List<EventRegistrationModel>>(
-                    stream: RegistrationService().getMyRegistrationsStream(
-                      userId: uid,
-                    ),
-                    builder: (context, registrationSnapshot) {
-                      final registrations =
-                          registrationSnapshot.data ??
-                          const <EventRegistrationModel>[];
-                      final disqualified = registrations
-                          .where(
-                            (registration) =>
-                                registration.scrutineeringStatus ==
-                                ScrutineeringStatus.disqualified,
-                          )
-                          .toList();
+                  return StreamBuilder<List<EventModel>>(
+                    stream: EventService().getEventsStream(),
+                    builder: (context, eventsSnapshot) {
+                      final events =
+                          eventsSnapshot.data ?? const <EventModel>[];
+                      final eventsById = <String, EventModel>{
+                        for (final event in events) event.eventId: event,
+                      };
+                      return StreamBuilder<List<EventRegistrationModel>>(
+                        stream: RegistrationService().getMyRegistrationsStream(
+                          userId: uid,
+                        ),
+                        builder: (context, registrationSnapshot) {
+                          final registrations =
+                              registrationSnapshot.data ??
+                              const <EventRegistrationModel>[];
+                          final disqualified = registrations
+                              .where(
+                                (registration) =>
+                                    registration.scrutineeringStatus ==
+                                    ScrutineeringStatus.disqualified,
+                              )
+                              .toList();
+                          final podiumCount = _countPodiums(
+                            registrations: registrations,
+                            eventsById: eventsById,
+                          );
 
-                      return ListView(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-                        children: [
-                          _StatusBanner(profile: profile),
-                          const SizedBox(height: 12),
-                          _ProfileCard(
-                            data: profile,
-                            registrationCount: registrations.length,
-                            disqualificationCount: disqualified.length,
-                            onEditPhoto: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const EditProfileScreen(),
+                          return ListView(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+                            children: [
+                              _StatusBanner(profile: profile),
+                              const SizedBox(height: 12),
+                              _ProfileCard(
+                                data: profile,
+                                registrationCount: registrations.length,
+                                podiumCount: podiumCount,
+                                disqualificationCount: disqualified.length,
+                                onEditPhoto: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => const EditProfileScreen(),
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          _DisqualificationLog(registrations: disqualified),
-                          const SizedBox(height: 12),
-                          _ProfileMenu(
-                            onGarage: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const GarageScreen(),
+                              const SizedBox(height: 12),
+                              _DisqualificationLog(registrations: disqualified),
+                              const SizedBox(height: 12),
+                              _ProfileMenu(
+                                onHistory: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => _RaceHistoryScreen(
+                                      registrations: registrations,
+                                      eventsById: eventsById,
+                                    ),
+                                  ),
+                                ),
+                                onDisqualificationLog: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) =>
+                                        _DisqualificationArchiveScreen(
+                                          registrations: disqualified,
+                                          eventsById: eventsById,
+                                        ),
+                                  ),
+                                ),
+                                onEdit: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => const EditProfileScreen(),
+                                  ),
+                                ),
+                                onSupport: () => _showSupportSheet(context),
                               ),
-                            ),
-                            onEdit: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => const EditProfileScreen(),
+                              const SizedBox(height: 16),
+                              _LogoutButton(
+                                onPressed: () => FirebaseAuth.instance.signOut(),
                               ),
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-                          _LogoutButton(
-                            onPressed: () => FirebaseAuth.instance.signOut(),
-                          ),
-                          const SizedBox(height: 10),
-                          const _VersionFooter(),
-                        ],
+                              const SizedBox(height: 10),
+                              const _VersionFooter(),
+                            ],
+                          );
+                        },
                       );
                     },
                   );
@@ -103,6 +135,142 @@ class ProfileScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  static int _countPodiums({
+    required List<EventRegistrationModel> registrations,
+    required Map<String, EventModel> eventsById,
+  }) {
+    var count = 0;
+    for (final registration in registrations) {
+      final event = eventsById[registration.eventId];
+      if (event == null || event.status != 'COMPLETED') continue;
+      final podium = event.podium ?? const <Map<String, dynamic>>[];
+      final onPodium = podium.any(
+        (entry) =>
+            entry['registrationId']?.toString() == registration.registrationId,
+      );
+      if (onPodium) count++;
+    }
+    return count;
+  }
+
+  static void _showSupportSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: _ProfileColors.surfaceContainerLowest,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: const [
+                Icon(Icons.support_agent, color: _ProfileColors.primary),
+                SizedBox(width: 8),
+                Text(
+                  'Bantuan & Kontak Timekeeper',
+                  style: _ProfileText.sectionTitle,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Hubungi panitia pelaksana atau race control jika ada kendala absensi QR, hasil waktu balap, atau verifikasi scrutineering.',
+              style: _ProfileText.bodySmall,
+            ),
+            const SizedBox(height: 16),
+            const _SupportContactTile(
+              icon: Icons.schedule,
+              title: 'Jam Operasional Paddock',
+              value: '08:00 – 18:00 WIB (Saat Hari Event)',
+            ),
+            const SizedBox(height: 8),
+            _SupportContactTile(
+              icon: Icons.chat_outlined,
+              title: 'WhatsApp Race Control / Timekeeper',
+              value: '+62 812-3456-7890',
+              onCopy: () {
+                Clipboard.setData(
+                  const ClipboardData(text: '+62 812-3456-7890'),
+                );
+                Navigator.pop(sheetContext);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Nomor WhatsApp timekeeper disalin.'),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 8),
+            _SupportContactTile(
+              icon: Icons.email_outlined,
+              title: 'Email Panitia DragHub',
+              value: 'racecontrol@draghub.id',
+              onCopy: () {
+                Clipboard.setData(
+                  const ClipboardData(text: 'racecontrol@draghub.id'),
+                );
+                Navigator.pop(sheetContext);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Email panitia disalin.')),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SupportContactTile extends StatelessWidget {
+  const _SupportContactTile({
+    required this.icon,
+    required this.title,
+    required this.value,
+    this.onCopy,
+  });
+
+  final IconData icon;
+  final String title;
+  final String value;
+  final VoidCallback? onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _ProfileColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: _ProfileColors.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: _ProfileText.bodySmall),
+                Text(value, style: _ProfileText.menuTitle),
+              ],
+            ),
+          ),
+          if (onCopy != null)
+            IconButton(
+              onPressed: onCopy,
+              tooltip: 'Salin',
+              icon: const Icon(Icons.copy, size: 18),
+            ),
+        ],
       ),
     );
   }
@@ -212,7 +380,7 @@ class _StatusBanner extends StatelessWidget {
               ],
             ),
           ),
-          const Text('IMI VERIFIED', style: _ProfileText.technicalPrimary),
+          const Text('DRAGHUB RIDER', style: _ProfileText.technicalPrimary),
         ],
       ),
     );
@@ -223,12 +391,14 @@ class _ProfileCard extends StatelessWidget {
   const _ProfileCard({
     required this.data,
     required this.registrationCount,
+    required this.podiumCount,
     required this.disqualificationCount,
     required this.onEditPhoto,
   });
 
   final Map<String, dynamic> data;
   final int registrationCount;
+  final int podiumCount;
   final int disqualificationCount;
   final VoidCallback onEditPhoto;
 
@@ -359,7 +529,7 @@ class _ProfileCard extends StatelessWidget {
                 ),
               ),
               Expanded(
-                child: _Stat(label: 'Podium', value: '—'),
+                child: _Stat(label: 'Podium', value: '$podiumCount Podium'),
               ),
               Expanded(
                 child: _Stat(
@@ -511,7 +681,7 @@ class _DisqualificationLog extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           const Text(
-            'Catatan inspeksi scrutineering resmi milik rider dari event yang pernah diikuti.',
+            'Catatan diskualifikasi resmi akibat pelanggaran spek / kecurangan saat scrutineering (bukan breakout waktu).',
             style: _ProfileText.bodySmall,
           ),
           const SizedBox(height: 10),
@@ -650,49 +820,44 @@ class _NoDisqualification extends StatelessWidget {
 }
 
 class _ProfileMenu extends StatelessWidget {
-  const _ProfileMenu({required this.onGarage, required this.onEdit});
+  const _ProfileMenu({
+    required this.onHistory,
+    required this.onDisqualificationLog,
+    required this.onEdit,
+    required this.onSupport,
+  });
 
-  final VoidCallback onGarage;
+  final VoidCallback onHistory;
+  final VoidCallback onDisqualificationLog;
   final VoidCallback onEdit;
+  final VoidCallback onSupport;
 
   @override
   Widget build(BuildContext context) {
     final items = [
       _MenuItem(
-        Icons.two_wheeler,
-        'Garasi Motor Saya',
-        'Kelola motor dan spesifikasi scrutineering',
-        onGarage,
-      ),
-      _MenuItem(
         Icons.emoji_events,
-        'Riwayat Event & Podium',
-        'Lihat event yang pernah diikuti dan hasil resmi',
-        () {},
+        'Riwayat Balap',
+        'Lihat event yang sudah diikuti, catatan waktu, dan podium',
+        onHistory,
       ),
       _MenuItem(
         Icons.flag_circle,
         'Log Diskualifikasi Lengkap',
-        'Catatan arsip scrutineering pribadi',
-        () {},
-      ),
-      _MenuItem(
-        Icons.menu_book,
-        'Panduan Regulasi & Braket',
-        'Buku Regulasi IMI Balap Drag 201m & 402m',
-        () {},
+        'Catatan pelanggaran spek / kecurangan saat scrutineering',
+        onDisqualificationLog,
       ),
       _MenuItem(
         Icons.lock_reset,
         'Pengaturan Akun & Keamanan',
-        'Kata sandi, autentikasi paddock & kontak darurat',
+        'Data diri, kontak darurat, dan profil pembalap',
         onEdit,
       ),
       _MenuItem(
         Icons.support_agent,
         'Bantuan & Kontak Timekeeper',
         'Hubungi panitia pelaksana dan race control',
-        () {},
+        onSupport,
       ),
     ];
     return Container(
@@ -812,11 +977,310 @@ class _VersionFooter extends StatelessWidget {
         ),
         SizedBox(height: 2),
         Text(
-          'Resmi terafiliasi Ikatan Motor Indonesia (IMI) Racing Division',
+          'DragHub Indonesia Racing Division',
           textAlign: TextAlign.center,
           style: _ProfileText.bodySmall,
         ),
       ],
+    );
+  }
+}
+
+class _RaceHistoryScreen extends StatelessWidget {
+  const _RaceHistoryScreen({
+    required this.registrations,
+    required this.eventsById,
+  });
+
+  final List<EventRegistrationModel> registrations;
+  final Map<String, EventModel> eventsById;
+
+  @override
+  Widget build(BuildContext context) {
+    final participated = registrations.where((registration) {
+      final event = eventsById[registration.eventId];
+      return registration.paymentStatus == PaymentStatus.paid &&
+          (event?.status == 'COMPLETED' ||
+              event?.status == 'ONGOING' ||
+              registration.attendanceStatus == AttendanceStatus.present);
+    }).toList();
+
+    return Scaffold(
+      backgroundColor: _ProfileColors.surface,
+      appBar: AppBar(title: const Text('Riwayat Balap')),
+      body: participated.isEmpty
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.history,
+                      size: 48,
+                      color: _ProfileColors.onSurfaceVariant,
+                    ),
+                    SizedBox(height: 10),
+                    Text(
+                      'Belum ada riwayat balap',
+                      style: _ProfileText.sectionTitle,
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Event balap yang sudah kamu ikuti akan tampil di sini.',
+                      textAlign: TextAlign.center,
+                      style: _ProfileText.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+              itemCount: participated.length,
+              itemBuilder: (context, index) {
+                final registration = participated[index];
+                final event = eventsById[registration.eventId];
+                return _RaceHistoryCard(
+                  registration: registration,
+                  event: event,
+                );
+              },
+            ),
+    );
+  }
+}
+
+class _RaceHistoryCard extends StatelessWidget {
+  const _RaceHistoryCard({required this.registration, required this.event});
+
+  final EventRegistrationModel registration;
+  final EventModel? event;
+
+  int? get _podiumRank {
+    if (event == null || event!.status != 'COMPLETED') return null;
+    for (final entry in event!.podium ?? const <Map<String, dynamic>>[]) {
+      if (entry['registrationId']?.toString() == registration.registrationId) {
+        return (entry['rank'] as num?)?.toInt();
+      }
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rank = _podiumRank;
+    return FutureBuilder<RaceResultModel?>(
+      future: TelemetryService().getResult(registration.registrationId),
+      builder: (context, snapshot) {
+        final result = snapshot.data;
+        final isBreakout = result?.status == RaceResultStatus.breakout;
+        return Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.all(14),
+          decoration: const BoxDecoration(
+            color: _ProfileColors.surfaceContainerLowest,
+            borderRadius: BorderRadius.all(Radius.circular(14)),
+            boxShadow: [_ProfileShadows.card],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      event?.title ?? 'Event ${registration.eventId}',
+                      style: _ProfileText.menuTitle,
+                    ),
+                  ),
+                  if (rank != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFF3CD),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        'JUARA #$rank',
+                        style: _ProfileText.badge.copyWith(
+                          color: const Color(0xFF8A5A00),
+                        ),
+                      ),
+                    )
+                  else
+                    Text(
+                      event?.status ?? '-',
+                      style: _ProfileText.technicalSmall,
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${registration.bikeName} • No. Start #${registration.assignedStartNumber?.toString().padLeft(3, '0') ?? '---'}',
+                style: _ProfileText.bodySmall,
+              ),
+              if (event != null)
+                Text(
+                  '${event!.location} • Braket ${event!.bracketSeconds.toStringAsFixed(1)} dtk',
+                  style: _ProfileText.bodySmall,
+                ),
+              const SizedBox(height: 8),
+              if (result != null)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: isBreakout
+                        ? _ProfileColors.errorLight
+                        : _ProfileColors.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Total Waktu: ${result.totalTime.toStringAsFixed(3)} dtk',
+                            style: _ProfileText.technical,
+                          ),
+                          Text(
+                            result.status.value,
+                            style: isBreakout ||
+                                    result.status == RaceResultStatus.jumpStart ||
+                                    result.status == RaceResultStatus.dnf
+                                ? _ProfileText.errorBadge
+                                : _ProfileText.legalBadge,
+                          ),
+                        ],
+                      ),
+                      Text(
+                        'RT ${result.reactionTime.toStringAsFixed(3)}s • ET ${result.elapsedTime.toStringAsFixed(3)}s',
+                        style: _ProfileText.bodySmall,
+                      ),
+                      if (isBreakout)
+                        const Text(
+                          'Waktu lebih cepat dari batas braket — didiskualifikasi dari podium.',
+                          style: _ProfileText.errorBadge,
+                        ),
+                    ],
+                  ),
+                ),
+              if (event != null &&
+                  registration.scrutineeringStatus !=
+                      ScrutineeringStatus.pending) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ScrutResultScreen(
+                          event: event!,
+                          registration: registration,
+                        ),
+                      ),
+                    ),
+                    child: const Text('Lihat Hasil Scrut & Podium'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _DisqualificationArchiveScreen extends StatelessWidget {
+  const _DisqualificationArchiveScreen({
+    required this.registrations,
+    required this.eventsById,
+  });
+
+  final List<EventRegistrationModel> registrations;
+  final Map<String, EventModel> eventsById;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _ProfileColors.surface,
+      appBar: AppBar(title: const Text('Log Diskualifikasi Scrutineering')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: _ProfileColors.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Text(
+              'Daftar ini mencatat diskualifikasi akibat pelanggaran spek / kecurangan saat inspeksi scrutineering (bukan penalti waktu breakout di lintasan).',
+              style: _ProfileText.bodySmall,
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (registrations.isEmpty)
+            const _NoDisqualification()
+          else
+            ...registrations.map((registration) {
+              final event = eventsById[registration.eventId];
+              final limit = event?.maxPistonDiameterMm;
+              final actual = registration.measuredPistonMm;
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(14),
+                decoration: const BoxDecoration(
+                  color: _ProfileColors.surfaceContainerLowest,
+                  borderRadius: BorderRadius.all(Radius.circular(12)),
+                  boxShadow: [_ProfileShadows.card],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            event?.title ?? 'Event ${registration.eventId}',
+                            style: _ProfileText.menuTitle,
+                          ),
+                        ),
+                        const _DqBadge(),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${registration.bikeName} • No. Start #${registration.assignedStartNumber ?? '-'}',
+                      style: _ProfileText.bodySmall,
+                    ),
+                    const SizedBox(height: 8),
+                    _CauseLine(
+                      icon: Icons.straighten,
+                      text:
+                          'Ukuran aktual: ${actual == null ? '-' : _decimal(actual)} mm • Batas kelas: ${limit == null ? '-' : _decimal(limit)} mm',
+                    ),
+                    const SizedBox(height: 4),
+                    _CauseLine(
+                      icon: Icons.gavel,
+                      text:
+                          registration.disqualificationReason ??
+                          'Pelanggaran spesifikasi scrutineering.',
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
     );
   }
 }

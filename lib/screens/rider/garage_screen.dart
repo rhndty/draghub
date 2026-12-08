@@ -77,17 +77,13 @@ class _GarageScreenState extends State<GarageScreen> {
                 builder: (context, snapshot) {
                   final motorcycles =
                       snapshot.data ?? const <MotorcycleModel>[];
-                  final legalCount = motorcycles.where(_isLikelyLegal).length;
 
                   return ListView(
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                     children: [
                       _GarageIntro(onAdd: () => _openForm()),
                       const SizedBox(height: 12),
-                      _GarageSummary(
-                        total: motorcycles.length,
-                        legal: legalCount,
-                      ),
+                      _GarageSummary(total: motorcycles.length),
                       const SizedBox(height: 16),
                       if (snapshot.hasError)
                         _GarageError(onRetry: () => setState(() {}))
@@ -104,8 +100,6 @@ class _GarageScreenState extends State<GarageScreen> {
                             ),
                           ),
                         ),
-                      const SizedBox(height: 8),
-                      _MotorcycleFormAnchor(onAdd: () => _openForm()),
                     ],
                   );
                 },
@@ -115,10 +109,6 @@ class _GarageScreenState extends State<GarageScreen> {
         ),
       ),
     );
-  }
-
-  bool _isLikelyLegal(MotorcycleModel motorcycle) {
-    return motorcycle.pistonDiameterMm <= 63;
   }
 }
 
@@ -223,10 +213,9 @@ class _GarageIntro extends StatelessWidget {
 }
 
 class _GarageSummary extends StatelessWidget {
-  const _GarageSummary({required this.total, required this.legal});
+  const _GarageSummary({required this.total});
 
   final int total;
-  final int legal;
 
   @override
   Widget build(BuildContext context) {
@@ -237,40 +226,16 @@ class _GarageSummary extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              const Icon(
-                Icons.sports_score,
-                size: 18,
-                color: _GarageColors.primary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Total $total Kendaraan Terdaftar',
-                style: _GarageText.summary,
-              ),
-            ],
+          const Icon(
+            Icons.sports_score,
+            size: 18,
+            color: _GarageColors.primary,
           ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(
-              color: _GarageColors.tertiaryContainer,
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(
-                  Icons.verified,
-                  size: 12,
-                  color: _GarageColors.onTertiaryContainer,
-                ),
-                const SizedBox(width: 3),
-                Text('$legal Lolos Scrut', style: _GarageText.legalBadge),
-              ],
-            ),
+          const SizedBox(width: 6),
+          Text(
+            'Total $total Kendaraan Terdaftar',
+            style: _GarageText.summary,
           ),
         ],
       ),
@@ -291,8 +256,7 @@ class _MotorcycleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final legal = motorcycle.pistonDiameterMm <= 63;
-    final accent = legal ? _GarageColors.tertiary : _GarageColors.primary;
+    const accent = _GarageColors.primary;
     return Container(
       decoration: BoxDecoration(
         color: _GarageColors.surfaceContainerLowest,
@@ -321,7 +285,6 @@ class _MotorcycleCard extends StatelessWidget {
                             children: [
                               _BrandBadge(brand: motorcycle.brand),
                               _TypeBadge(type: motorcycle.vehicleType),
-                              _StatusBadge(legal: legal),
                             ],
                           ),
                         ),
@@ -366,33 +329,7 @@ class _MotorcycleCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    _TelemetrySpecs(motorcycle: motorcycle, legal: legal),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(
-                              legal ? Icons.verified_user : Icons.flag,
-                              size: 18,
-                              color: accent,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              legal
-                                  ? '✓ Memenuhi regulasi piston'
-                                  : 'Siap untuk kelas FFA / Bebas',
-                              style: _GarageText.status.copyWith(color: accent),
-                            ),
-                          ],
-                        ),
-                        Text(
-                          legal ? 'Braket Legal' : 'Overspec Kelas 63mm',
-                          style: _GarageText.smallMuted,
-                        ),
-                      ],
-                    ),
+                    _TelemetrySpecs(motorcycle: motorcycle),
                   ],
                 ),
               ),
@@ -443,35 +380,35 @@ class _TypeBadge extends StatelessWidget {
   }
 }
 
-class _StatusBadge extends StatelessWidget {
-  const _StatusBadge({required this.legal});
+class _TelemetrySpecs extends StatelessWidget {
+  const _TelemetrySpecs({required this.motorcycle});
 
-  final bool legal;
+  final MotorcycleModel motorcycle;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: legal
-            ? _GarageColors.tertiaryFixed
-            : _GarageColors.errorContainer,
-        borderRadius: BorderRadius.circular(999),
+        color: _GarageColors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            legal ? Icons.check_circle : Icons.warning,
-            size: 12,
-            color: legal
-                ? _GarageColors.onTertiaryFixed
-                : _GarageColors.onErrorContainer,
+          Expanded(
+            child: _Spec(
+              label: 'Diameter Piston',
+              value: '${motorcycle.pistonDiameterMm.toStringAsFixed(1)} mm',
+            ),
           ),
-          const SizedBox(width: 3),
-          Text(
-            legal ? 'Legal' : 'Perlu Penyesuaian',
-            style: legal ? _GarageText.legalBadge : _GarageText.errorBadge,
+          Expanded(
+            child: _Spec(
+              label: 'Tipe Transmisi',
+              value: motorcycle.vehicleType == VehicleType.matic
+                  ? 'Matic'
+                  : 'Kopling',
+              detail: 'Spesifikasi Garasi',
+            ),
           ),
         ],
       ),
@@ -512,59 +449,16 @@ class _IconAction extends StatelessWidget {
   }
 }
 
-class _TelemetrySpecs extends StatelessWidget {
-  const _TelemetrySpecs({required this.motorcycle, required this.legal});
-
-  final MotorcycleModel motorcycle;
-  final bool legal;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: _GarageColors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _Spec(
-              label: 'Diameter Piston',
-              value: '${motorcycle.pistonDiameterMm.toStringAsFixed(1)} mm',
-              accent: !legal,
-              badge: legal ? 'Legal s.d 63mm' : 'Overspec Kelas 63mm',
-            ),
-          ),
-          Expanded(
-            child: _Spec(
-              label: 'Tipe Transmisi',
-              value: motorcycle.vehicleType == VehicleType.matic
-                  ? 'Matic'
-                  : 'Kopling',
-              detail: 'Regulasi teknis PRD',
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _Spec extends StatelessWidget {
   const _Spec({
     required this.label,
     required this.value,
     this.detail,
-    this.badge,
-    this.accent = false,
   });
 
   final String label;
   final String value;
   final String? detail;
-  final String? badge;
-  final bool accent;
 
   @override
   Widget build(BuildContext context) {
@@ -572,25 +466,7 @@ class _Spec extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label, style: _GarageText.bodySmall),
-        Text(
-          value,
-          style: accent ? _GarageText.technicalDanger : _GarageText.technical,
-        ),
-        if (badge != null)
-          Container(
-            margin: const EdgeInsets.only(top: 3),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            decoration: BoxDecoration(
-              color: accent
-                  ? _GarageColors.errorContainer
-                  : _GarageColors.tertiaryFixedDim,
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Text(
-              badge!,
-              style: accent ? _GarageText.errorBadge : _GarageText.legalBadge,
-            ),
-          ),
+        Text(value, style: _GarageText.technical),
         if (detail != null) Text(detail!, style: _GarageText.bodySmall),
       ],
     );
@@ -657,65 +533,6 @@ class _GarageError extends StatelessWidget {
             icon: const Icon(Icons.refresh),
             label: const Text('Coba Lagi'),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MotorcycleFormAnchor extends StatelessWidget {
-  const _MotorcycleFormAnchor({required this.onAdd});
-
-  final VoidCallback onAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    return _FormCard(
-      title: 'Form Tambah Motor Baru',
-      subtitle: 'Spesifikasi Scrutineering IMI',
-      onAdd: onAdd,
-    );
-  }
-}
-
-class _FormCard extends StatelessWidget {
-  const _FormCard({
-    required this.title,
-    required this.subtitle,
-    required this.onAdd,
-  });
-
-  final String title;
-  final String subtitle;
-  final VoidCallback onAdd;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: const BoxDecoration(
-        color: _GarageColors.surfaceContainerLowest,
-        borderRadius: BorderRadius.all(Radius.circular(12)),
-        boxShadow: [_GarageShadows.card],
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.two_wheeler,
-            size: 28,
-            color: _GarageColors.primaryContainer,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: _GarageText.formTitle),
-                Text(subtitle, style: _GarageText.bodySmall),
-              ],
-            ),
-          ),
-          TextButton(onPressed: onAdd, child: const Text('Buka Form')),
         ],
       ),
     );
@@ -837,7 +654,7 @@ class _MotorcycleFormState extends State<_MotorcycleForm> {
                         style: _GarageText.formTitle,
                       ),
                       const Text(
-                        'Spesifikasi Scrutineering IMI',
+                        'Spesifikasi Kendaraan Balap',
                         style: _GarageText.bodySmall,
                       ),
                     ],

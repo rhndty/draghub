@@ -596,7 +596,7 @@ class _WitnessConfirmation extends StatelessWidget {
                 Text('Pernyataan Saksi Pengukuran', style: _DqText.noteTitle),
                 SizedBox(height: 3),
                 Text(
-                  'Saya menyatakan pengukuran telah disaksikan oleh pembalap/mekanik bersangkutan secara transparan.',
+                  'Saya menyatakan pengukuran telah disaksikan oleh pembalap bersangkutan secara transparan.',
                   style: _DqText.bodySmall,
                 ),
               ],

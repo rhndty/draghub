@@ -463,7 +463,7 @@ class _AvatarUpload extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         const Text(
-          'Unggah Foto Profil / KIS',
+          'Unggah Foto Profil',
           style: _StitchTextStyles.labelMedium,
         ),
         const SizedBox(height: 2),
@@ -721,7 +721,7 @@ class _BloodTypeSelector extends StatelessWidget {
                 _RequiredLabel(label: 'Golongan Darah (Tim Medis Sirkuit)'),
               ],
             ),
-            const Text('Standar Medis IMI', style: _StitchTextStyles.helper),
+            const Text('Standar Medis Paddock', style: _StitchTextStyles.helper),
           ],
         ),
         const SizedBox(height: 8),

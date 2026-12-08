@@ -23,6 +23,14 @@ class PaymentDetailVerificationScreen extends StatefulWidget {
 class _PaymentDetailVerificationScreenState
     extends State<PaymentDetailVerificationScreen> {
   bool _processing = false;
+  late final Future<EventModel?> _eventFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    final eventId = widget.data['eventId']?.toString() ?? '';
+    _eventFuture = EventService().getEventById(eventId);
+  }
 
   Future<void> _verify(EventModel event) async {
     setState(() => _processing = true);
@@ -44,72 +52,12 @@ class _PaymentDetailVerificationScreenState
   }
 
   Future<void> _reject(EventModel event) async {
-    final controller = TextEditingController();
     final reason = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: _PaymentColors.surface,
-      builder: (context) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          16,
-          20,
-          16,
-          MediaQuery.of(context).viewInsets.bottom + 20,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: const [
-                Icon(Icons.error, color: _PaymentColors.error),
-                SizedBox(width: 8),
-                Text('Tolak Bukti Transfer', style: _PaymentTextStyles.title),
-              ],
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Alasan penolakan akan dikirim kepada rider. Alasan wajib diisi.',
-              style: _PaymentTextStyles.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              maxLines: 4,
-              maxLength: 250,
-              decoration: const InputDecoration(
-                labelText: 'Catatan Resmi untuk Rider',
-                hintText: 'Contoh: Nominal transfer tidak sesuai tagihan...',
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('Batal'),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: () {
-                      final value = controller.text.trim();
-                      if (value.isEmpty) return;
-                      Navigator.pop(context, value);
-                    },
-                    icon: const Icon(Icons.send),
-                    label: const Text('Tolak & Kirim'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => const _RejectReasonSheet(),
     );
-    controller.dispose();
     if (reason == null || reason.trim().isEmpty) return;
 
     setState(() => _processing = true);
@@ -141,7 +89,6 @@ class _PaymentDetailVerificationScreenState
 
   @override
   Widget build(BuildContext context) {
-    final eventId = widget.data['eventId']?.toString() ?? '';
     return Scaffold(
       backgroundColor: _PaymentColors.surface,
       appBar: AppBar(
@@ -166,7 +113,7 @@ class _PaymentDetailVerificationScreenState
         ),
       ),
       body: FutureBuilder<EventModel?>(
-        future: EventService().getEventById(eventId),
+        future: _eventFuture,
         builder: (context, snapshot) {
           final event = snapshot.data;
           final published = event?.status == 'PUBLISHED';
@@ -175,7 +122,10 @@ class _PaymentDetailVerificationScreenState
             children: [
               _RegistrationCard(data: widget.data, event: event),
               const SizedBox(height: 12),
-              _ProofCard(url: widget.data['paymentProofUrl']?.toString() ?? ''),
+              _ProofCard(
+                url: widget.data['paymentProofUrl']?.toString() ?? '',
+                status: widget.status,
+              ),
               const SizedBox(height: 12),
               _IntegrityNotice(),
               const SizedBox(height: 12),
@@ -192,6 +142,96 @@ class _PaymentDetailVerificationScreenState
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+class _RejectReasonSheet extends StatefulWidget {
+  const _RejectReasonSheet();
+
+  @override
+  State<_RejectReasonSheet> createState() => _RejectReasonSheetState();
+}
+
+class _RejectReasonSheetState extends State<_RejectReasonSheet> {
+  final _controller = TextEditingController();
+  bool _emptyError = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final value = _controller.text.trim();
+    if (value.isEmpty) {
+      setState(() => _emptyError = true);
+      return;
+    }
+    Navigator.pop(context, value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        20,
+        16,
+        MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: const [
+              Icon(Icons.error, color: _PaymentColors.error),
+              SizedBox(width: 8),
+              Text('Tolak Bukti Transfer', style: _PaymentTextStyles.title),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Alasan penolakan akan dikirim kepada rider. Alasan wajib diisi.',
+            style: _PaymentTextStyles.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            maxLines: 4,
+            maxLength: 250,
+            onChanged: (_) {
+              if (_emptyError) setState(() => _emptyError = false);
+            },
+            decoration: InputDecoration(
+              labelText: 'Catatan Resmi untuk Rider',
+              hintText: 'Contoh: Nominal transfer tidak sesuai tagihan...',
+              errorText: _emptyError ? 'Alasan penolakan wajib diisi.' : null,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Batal'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: _submit,
+                  icon: const Icon(Icons.send),
+                  label: const Text('Tolak & Kirim'),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -301,8 +341,9 @@ class _RegistrationCard extends StatelessWidget {
 }
 
 class _ProofCard extends StatelessWidget {
-  const _ProofCard({required this.url});
+  const _ProofCard({required this.url, required this.status});
   final String url;
+  final String status;
   @override
   Widget build(BuildContext context) {
     return _CardSurface(
@@ -310,12 +351,12 @@ class _ProofCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            children: const [
-              Icon(Icons.receipt_long, color: _PaymentColors.primary),
-              SizedBox(width: 6),
-              Text('Bukti Mutasi Pembayaran', style: _PaymentTextStyles.title),
-              Spacer(),
-              _Pill(text: 'PENDING'),
+            children: [
+              const Icon(Icons.receipt_long, color: _PaymentColors.primary),
+              const SizedBox(width: 6),
+              const Text('Bukti Mutasi Pembayaran', style: _PaymentTextStyles.title),
+              const Spacer(),
+              _Pill(text: status),
             ],
           ),
           const SizedBox(height: 10),
