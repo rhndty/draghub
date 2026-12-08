@@ -6,6 +6,8 @@ class EventModel {
   final String eventId;
   final String title;
   final String location;
+  final double? latitude;
+  final double? longitude;
   final DateTime eventDate;
   final String imageUrl;
   final String className;
@@ -15,7 +17,8 @@ class EventModel {
   final int registrationFee; // Biaya pendaftaran (Rp)
   final int quota; // Kuota total peserta
   final int registeredCount; // Jumlah peserta lunas (counter nomor balap)
-  final String status; // 'DRAFT' | 'PUBLISHED' | 'ONGOING' | 'COMPLETED' | 'REJECTED'
+  final String
+  status; // 'DRAFT' | 'PUBLISHED' | 'ONGOING' | 'COMPLETED' | 'REJECTED'
   final String createdBy; // UID Sekretaris pembuat draft
   final String? approvedBy; // UID Ketua/Wakil yang approve
   final List<Map<String, dynamic>>? podium; // Snapshot juara 1-3 saat COMPLETED
@@ -27,6 +30,8 @@ class EventModel {
     required this.eventId,
     required this.title,
     required this.location,
+    this.latitude,
+    this.longitude,
     required this.eventDate,
     required this.imageUrl,
     required this.className,
@@ -84,7 +89,13 @@ class EventModel {
 
     List<Map<String, dynamic>>? parsePodium(dynamic list) {
       if (list is List) {
-        return list.map((item) => Map<String, dynamic>.from(item as Map)).toList();
+        final result = <Map<String, dynamic>>[];
+        for (final item in list) {
+          if (item is Map) {
+            result.add(Map<String, dynamic>.from(item));
+          }
+        }
+        return result;
       }
       return null;
     }
@@ -93,11 +104,14 @@ class EventModel {
       eventId: id,
       title: data['title'] ?? '',
       location: data['location'] ?? '',
+      latitude: (data['latitude'] as num?)?.toDouble(),
+      longitude: (data['longitude'] as num?)?.toDouble(),
       eventDate: parseDate(data['eventDate']),
       imageUrl: data['imageUrl'] ?? '',
       className: data['className'] ?? '',
       vehicleType: (data['vehicleType'] ?? 'MATIC').toString().toUpperCase(),
-      maxPistonDiameterMm: (data['maxPistonDiameterMm'] as num?)?.toDouble() ?? 63.0,
+      maxPistonDiameterMm:
+          (data['maxPistonDiameterMm'] as num?)?.toDouble() ?? 63.0,
       bracketSeconds: (data['bracketSeconds'] as num?)?.toDouble() ?? 7.0,
       registrationFee: (data['registrationFee'] as num?)?.toInt() ?? 0,
       quota: (data['quota'] as num?)?.toInt() ?? 0,
@@ -116,6 +130,8 @@ class EventModel {
     return {
       'title': title,
       'location': location,
+      if (latitude != null) 'latitude': latitude,
+      if (longitude != null) 'longitude': longitude,
       'eventDate': Timestamp.fromDate(eventDate),
       'imageUrl': imageUrl,
       'className': className,
@@ -129,11 +145,13 @@ class EventModel {
       'createdBy': createdBy,
       'approvedBy': approvedBy,
       'podium': podium,
-      'completedAt': completedAt != null ? Timestamp.fromDate(completedAt!) : null,
-      'attendanceClosedAt':
-          attendanceClosedAt != null ? Timestamp.fromDate(attendanceClosedAt!) : null,
+      'completedAt': completedAt != null
+          ? Timestamp.fromDate(completedAt!)
+          : null,
+      'attendanceClosedAt': attendanceClosedAt != null
+          ? Timestamp.fromDate(attendanceClosedAt!)
+          : null,
       'createdAt': Timestamp.fromDate(createdAt),
     };
   }
 }
-

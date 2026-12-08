@@ -47,8 +47,17 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Mengabaikan file konfigurasi rahasia Firebase
+# Client Firebase config files may be required by Flutter builds; keep admin
+# credentials and environment secrets out of Git instead.
 google-services.json
 GoogleService-Info.plist
 firebase_options.dart
-firebase.json
+
+# Local JavaScript security-test dependencies/artifacts
+test/node_modules/
+test/firestore-debug.log
+
+# Local OpenCode session/workspace metadata
+/.o​pencode/
+
+.opencode/
